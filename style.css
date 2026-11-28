@@ -91,3 +91,15 @@ a.link{color:var(--accent);margin-left:6px;font-size:.9rem}
 .preset { padding: 2px 8px; }
 .phelp { color: var(--fg-dim); font-size: .85rem; }
 .help b, .muted { color: inherit; }
+
+/* picture drop zone and the full-page drag overlay */
+.dropzone { border: 2px dashed var(--border); border-radius: 6px; padding: 12px; cursor: pointer; transition: background .12s, border-color .12s; }
+.dropzone:hover, .dropzone:focus-visible, .dropzone.over { border-color: var(--accent, #4a9eff); background: rgba(74, 158, 255, .08); outline: none; }
+.dz-text { text-align: center; font-weight: 600; margin: 4px 0 10px; }
+#photo-drop-msg.bad { color: #ffb4b4; font-weight: 600; }
+#drop-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(20, 60, 120, .72); display: flex; align-items: center; justify-content: center; pointer-events: none; }
+#drop-overlay[hidden] { display: none; }
+.drop-overlay-box { border: 3px dashed #fff; border-radius: 12px; color: #fff; font-size: 1.6rem; font-weight: 700; padding: 40px 60px; }
+
+/* the visible download button after a job */
+.dl-btn { display: inline-block; font-size: 1.05rem; padding: 10px 18px; margin: 6px 0; text-decoration: none; }

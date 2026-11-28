@@ -2,6 +2,7 @@
 import { bindPanel } from './mxf-panel.js';
 import { LIMITS } from './engine.js';
 import { mountPictureOptions } from './photo-options.js';
+import { setupPictureDrop } from './photo-drop.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -41,6 +42,8 @@ credit.setEnabled(Boolean(window.__creditUi.getLast()));
 const photoFile = $('photo-file'), photoName = $('photo-name'), photoNote = $('photo-note');
 const canvas = $('photo-preview'), g2 = canvas.getContext('2d');
 let photoBitmap = null;
+let photoDims = null;                    // real (EXIF-oriented) size of the chosen picture; photoBitmap may be a smaller preview
+const PREVIEW_MAX = 1280;
 
 // Preview: an approximation of the Converter's first frame for the chosen options (the real graph runs in ffmpeg).
 let picOpts = null;
@@ -50,7 +53,8 @@ function drawPreview() {
   if (!photoBitmap) { photoNote.textContent = ''; return; }
   const o = picOpts ? picOpts.get() : null;
   const bw = photoBitmap.width, bh = photoBitmap.height;
-  const is169 = Math.abs(bw * 9 - bh * 16) <= Math.floor(bh * 16 / 25);          // the Converter's 4 % tolerance
+  const rw = photoDims ? photoDims[0] : bw, rh = photoDims ? photoDims[1] : bh;
+  const is169 = Math.abs(rw * 9 - rh * 16) <= Math.floor(rh * 16 / 25);          // the Converter's 4 % tolerance
   const ticker = o && o.pic_news_ticker ? Math.round(o.pic_ticker_height * H / 1080) : 0;
   let what;
   if (is169) {
@@ -68,44 +72,58 @@ function drawPreview() {
     what = 'blurred-background curtain';
   }
   const zoom = o ? 1 + o.pic_zoom_rate * Math.max(1, o.pic_dur * 25 - 1) / 199 : 1;
-  photoNote.textContent = `${bw}×${bh}: ${what}${o && o.pic_mode !== 'Source' && o.pic_zoom_rate > 0 ? `; zoom to ×${zoom.toFixed(2)} over ${o.pic_dur} s` : ''}`;
+  photoNote.textContent = `${rw}×${rh}${rw * rh > LIMITS.shrinkPixels ? ` (${(rw * rh / 1e6).toFixed(1)} MP, will be resized for the browser)` : ''}: ${what}${o && o.pic_mode !== 'Source' && o.pic_zoom_rate > 0 ? `; zoom to ×${zoom.toFixed(2)} over ${o.pic_dur} s` : ''}`;
 }
 
-const photoFormat = () => (document.querySelector('input[name="photo-format"]:checked') || { value: 'mxf' }).value;
+let photoFmt = 'mxf';
+const photoFormat = () => photoFmt;
+const photoGo = document.querySelector('#photo-out [data-r="go"]'), photoGoMp4 = $('photo-go-mp4');
+photoGo.addEventListener('click', () => { photoFmt = 'mxf'; }, true);      // capture: runs before the panel starts the job
 const photo = bindPanel($('photo-out'), {
   kind: 'photo',
   format: photoFormat,
-  autoDownload: false,
+  extraGo: [photoGoMp4],
   canStart: () => Boolean(photoFile.files[0]),
   async getInput() {
     const file = photoFile.files[0];
     if (!file) { throw new Error('Choose an image first.'); }
     if (file.size > LIMITS.maxImageBytes) { throw new Error(`This file is ${(file.size / 1048576).toFixed(1)} MB; the browser limit is ${LIMITS.maxImageBytes / 1048576} MB.`); }
-    if (photoBitmap && photoBitmap.width * photoBitmap.height > LIMITS.maxImagePixels) {
-      throw new Error(`This picture is ${(photoBitmap.width * photoBitmap.height / 1e6).toFixed(1)} megapixels; the browser limit is ${LIMITS.maxImagePixels / 1e6} MP. Resize it first.`);
+    if (photoDims && photoDims[0] * photoDims[1] > LIMITS.maxImagePixels) {
+      throw new Error(`This picture is ${(photoDims[0] * photoDims[1] / 1e6).toFixed(1)} megapixels; the largest this page can decode is ${LIMITS.maxImagePixels / 1e6} MP.`);
     }
+    const bad = picOpts.validate();
+    if (bad) { throw new Error(bad); }
     const bytes = new Uint8Array(await file.arrayBuffer());
-    return { input: { filename: file.name, bytes, options: picOpts.get() }, fallbackName: file.name.replace(/\.[^.]+$/, '') };
+    return { input: { filename: file.name, bytes, options: picOpts.get(), dims: photoDims }, fallbackName: file.name.replace(/\.[^.]+$/, '') };
   },
 });
 picOpts = mountPictureOptions($('pic-options-body'), () => drawPreview());
-const photoGo = document.querySelector('#photo-out [data-r="go"]');
-function syncPhotoLabel() { photoGo.textContent = photoFormat() === 'mp4' ? 'Make MP4' : 'Make MXF'; }
-for (const r of document.querySelectorAll('input[name="photo-format"]')) { r.addEventListener('change', syncPhotoLabel); }
-syncPhotoLabel();
+photoGoMp4.addEventListener('click', () => { photoFmt = 'mp4'; photo.run(); });
 
 photoFile.addEventListener('change', async () => {
   const file = photoFile.files[0];
   if (photoBitmap) { photoBitmap.close(); photoBitmap = null; }
+  photoDims = null;
   photoName.textContent = file ? file.name : 'No image chosen';
   photo.setEnabled(Boolean(file));
   if (file) {
-    try { photoBitmap = await createImageBitmap(file); } catch (e) {
+    try {
+      if (file.size > LIMITS.maxImageBytes) { throw new Error('too large'); }
+      const full = await createImageBitmap(file);                        // EXIF-oriented size; the full-size bitmap is only kept for the size
+      photoDims = [full.width, full.height];
+      if (full.width > PREVIEW_MAX) {
+        photoBitmap = await createImageBitmap(full, { resizeWidth: PREVIEW_MAX, resizeHeight: Math.max(1, Math.round(full.height * PREVIEW_MAX / full.width)), resizeQuality: 'medium' });
+        full.close();
+      } else { photoBitmap = full; }
+    } catch (e) {
       photoNote.textContent = 'This browser cannot preview the format; the encoder will still try to read it.';
     }
   }
   drawPreview();
 });
 drawPreview();
+
+setupPictureDrop({ input: photoFile, zone: $('photo-drop'), overlay: $('drop-overlay'), message: $('photo-drop-msg'), activate,
+  isBusy: () => photo.isRunning() || credit.isRunning() });
 
 window.__photoUi = { photoFile, photo, credit, activate, picOpts };

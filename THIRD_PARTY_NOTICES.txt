@@ -1,11 +1,9 @@
 THIRD-PARTY COMPONENTS SHIPPED WITH THIS SITE (all served from this site's own files; no CDN)
 
-This page is NOT playout-tested. See the notice on the page and README.md.
-
 1. ffmpeg, two WebAssembly builds (the page picks one at run time)
 
    1a. DEFAULT: ffmpeg n9.0.2, multi-thread (vendor/ffmpeg-n9.0.2/ffmpeg-core.js, ffmpeg-core.wasm; 19.5 MB)
-       Built with Emscripten 7.0.1 as a pthreads build, only the ffmpeg tool, with libx264 only. Same ffmpeg version as the Converter's own ffmpeg.
+       Built with Emscripten 7.0.1 as a pthreads build, only the ffmpeg tool, with libx264 only.
        x264: core 165 r3223, commit 0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee of https://code.videolan.org/videolan/x264.git, with ONE local
        change in encoder/slicetype.c (function return type, so the thread-pool call signature matches under WebAssembly).
        Licence: GNU GPL version 2 or later (FFmpeg --enable-gpl; x264 GPL-2.0-or-later). Emscripten runtime code in the .js: MIT / UIUC.
@@ -15,8 +13,8 @@ This page is NOT playout-tested. See the notice on the page and README.md.
 
    1b. FALLBACK: ffmpeg 5.1.4, single-thread (vendor/ffmpeg/ffmpeg-core.js, ffmpeg-core.wasm; 32 MB)
        FFmpeg 5.1.4 compiled to WebAssembly (Emscripten 3.1.40), configured --enable-gpl with libx264, libx265, libvpx, libmp3lame,
-       libtheora, libvorbis, libopus, zlib, libwebp, freetype, fribidi, libass, libzimg. Same two files as the MOPS Extractor browser
-       extension ships. Licence: GPL. Sources: https://ffmpeg.org/releases/ (n5.1.4), https://www.videolan.org/developers/x264.html,
+       libtheora, libvorbis, libopus, zlib, libwebp, freetype, fribidi, libass, libzimg.
+       Licence: GPL. Sources: https://ffmpeg.org/releases/ (n5.1.4), https://www.videolan.org/developers/x264.html,
        https://github.com/ffmpegwasm/ffmpeg.wasm (build scripts of this core).
 
    The published ffmpeg-core.wasm is the original build with only the build machine's directory name inside its printed configure line
@@ -45,11 +43,3 @@ This page is NOT playout-tested. See the notice on the page and README.md.
      required by pillow-heif.
    LGPL note: the wheel is an unmodified binary of those libraries; the page loads it as a separate file, so a
    visitor can replace vendor/pyodide/pillow_heif-*.whl with their own build. The sources are at the links above.
-
-5. The MOPS GFX Web modules py/app/photo.py, encode.py, __init__.py are unmodified copies of the original application's files
-   (SHA-256 in README.md). The AVC-Intra byte layer in use is py/app/avci_core_converter_1_3_20_31.py: verbatim source text of
-   MOPS Converter v1.3.20.31 (shared/avci_mxf.py, converter/avci_mxf.py and five helper definitions) with a short shim header.
-   py/app/avci_core.py (earlier GFX Web lift, byte-identical to its source) is kept unused. py/web_glue.py and py/app/gfx_core.py are new.
-   py/web_still.py (Photo options): 88 verbatim source segments of the MOPS Converter v1.3.20.31 picture-filter code (build_picture_filter and the helpers it
-   needs, extracted by AST and not retyped) plus glue that replays the Converter's engine_file_impl / build_mxf_command steps for a still, and a bar-scan port
-   (not used by the page yet). photo-options.js is new (the options panel). The Photo clips are built by the wasm ffmpeg from the Converter's filter graph.

@@ -25,7 +25,10 @@ DEFAULT_PREFIX = "GFX"            # gfx_core.GFX_DEFAULT_PREFIX
 CREDIT_SECS = 8.0                 # gfx_core.SOCIAL_DEFAULT_SECS
 CREDIT_FPS = 50                   # gfx_core.GFX_DELIVERY_FPS
 CAPTION_W, CAPTION_H = 1920, 1080  # gfx_core.CAPTION_W/H
-MAX_PIXELS_WEB = 40_000_000       # wasm32 memory cap (original: 100 MP)
+MAX_PIXELS_WEB = 40_000_000       # wasm32 memory cap (original: 100 MP); credit path only
+SHRINK_PIXELS = 32_000_000        # still pictures above this are reduced before the encoder (the output is 1920x1080)
+MAX_DECODE_PIXELS = 160_000_000   # Pillow route, any format but JPEG
+MAX_DECODE_PIXELS_JPEG = 400_000_000   # JPEG is decoded at reduced scale (Pillow draft), so memory stays small
 # Photo: duration / fit mode are the original's defaults (photo.DEFAULT_STILL_SECS = 8,
 # photo.DEFAULT_FIT_MODE = "fit") and are read from photo.py itself below.
 
@@ -132,6 +135,70 @@ def photo_prepare(filename, prefix, title):
 # The Converter hands ffmpeg the ORIGINAL picture and builds the still clip with its own filter graph (py/web_still.py: verbatim
 # Converter source). The browser's ffmpeg has no PNG decoder, so the picture is decoded here (Pillow / pillow-heif, EXIF applied by the
 # unchanged photo._load_oriented) and handed to ffmpeg as raw RGB/RGBA, which is bit-identical to ffmpeg's own PNG decode.
+def _shrink_if_huge(src):
+    """A Pillow-route picture above SHRINK_PIXELS: scale it down (JPEG at reduced decode scale, others decoded then resized with a box
+    pre-reduction) and keep its EXIF in a PNG, so photo._load_oriented still applies the orientation. Returns (new_path, info) or None."""
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    with Image.open(src) as im:
+        w, h = im.size
+        n = w * h
+        if n <= SHRINK_PIXELS:
+            return None
+        fmt = im.format
+        limit = MAX_DECODE_PIXELS_JPEG if fmt == "JPEG" else MAX_DECODE_PIXELS
+        if n > limit:
+            raise ValueError(f"{(fmt or src.suffix.lstrip('.')).upper()} pictures above {limit / 1e6:.0f} MP cannot be decoded in the browser "
+                             f"({n / 1e6:.1f} MP here). Convert it to a smaller picture first.")
+        k = (SHRINK_PIXELS / n) ** 0.5
+        tw, th = max(1, int(w * k)), max(1, int(h * k))
+        exif = None
+        try:
+            ex = im.getexif()
+            if len(ex):
+                exif = ex.tobytes()
+        except Exception:
+            exif = None
+        if fmt == "JPEG":
+            im.draft("RGB", (tw, th))
+        im.load()
+        if im.mode not in ("RGB", "RGBA"):
+            im = im.convert("RGBA" if ("A" in im.getbands() or "transparency" in im.info) else "RGB")
+        small = im.resize((tw, th), Image.LANCZOS, reducing_gap=3.0)
+    dst = src.with_name(src.stem + "_reduced.png")
+    kw = {"compress_level": 1}
+    if exif:
+        kw["exif"] = exif
+    small.save(dst, "PNG", **kw)
+    _log(f"[still] {w}x{h} ({n / 1e6:.1f} MP) reduced to {tw}x{th} by Pillow ({fmt})")
+    return dst, {"from": [w, h], "to": [tw, th]}
+
+
+_TIFF_DEFLATE = (8, 32946)          # Deflate / Adobe Deflate (ZIP): the browser build of libtiff has no zlib codec
+
+
+def _check_tiff(src, err):
+    """A TIFF this browser build cannot decode must fail with a clear message, never yield an empty (black) picture."""
+    from PIL import Image
+    msg = ("This TIFF uses a compression the browser cannot read{}. Save it as an uncompressed or LZW TIFF, "
+           "or as PNG or JPEG, and try again.")
+    saved, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None
+    try:
+        im = Image.open(src)
+    finally:
+        Image.MAX_IMAGE_PIXELS = saved
+    with im:
+        comp = im.tag_v2.get(259) if hasattr(im, "tag_v2") else None
+        if comp in _TIFF_DEFLATE:
+            raise err(msg.format(" (ZIP / Deflate)"))
+        if im.width * im.height > MAX_DECODE_PIXELS:   # the size check further on reports this one
+            return
+        try:
+            im.load()
+        except OSError:
+            raise err(msg.format(""))
+
+
 def still_decode(filename):
     """Decode WORK/upload.bin -> WORK/still.raw (rgb24, or rgba when the picture really has transparency)."""
     from app import photo
@@ -143,6 +210,18 @@ def still_decode(filename):
     updir.mkdir(exist_ok=True)
     src = updir / Path(filename).name
     src.write_bytes((WORK / "upload.bin").read_bytes())
+    if src.suffix.lower() in (".tif", ".tiff"):
+        _check_tiff(src, photo.PhotoError)
+    reduced = None
+    try:
+        r = _shrink_if_huge(src)
+    finally:
+        pass
+    if r:
+        src, reduced = r
+    photo.MAX_PIXELS = SHRINK_PIXELS * 2
+    photo.MAX_MEGAPIXELS = photo.MAX_PIXELS / 1_000_000.0
+    Image.MAX_IMAGE_PIXELS = None
     img = photo._load_oriented(src, _log)            # frame 0, EXIF orientation applied, RGBA
     has_alpha = photo._alpha_band(img) is not None   # real (non-opaque) transparency
     if has_alpha:
@@ -157,8 +236,20 @@ def still_decode(filename):
                 cw, ch = _im.size
         except Exception:
             pass
-    return json.dumps({"w": img.width, "h": img.height, "cw": cw, "ch": ch, "pix": pix, "has_alpha": has_alpha,
+    return json.dumps({"reduced": reduced, "w": img.width, "h": img.height, "cw": cw, "ch": ch, "pix": pix, "has_alpha": has_alpha,
                        "stem": photo._safe_stem(src), "log": take_log()})
+
+
+def still_bar_request(spec_json):
+    import web_still
+    return web_still.bar_scan_request(spec_json)
+
+
+def still_bar_result(spec_json):
+    import web_still
+    raw = (WORK / "bars.raw").read_bytes()
+    box = json.loads(web_still.bar_scan_result(spec_json, raw))
+    return json.dumps({"box": box, "log": web_still.bar_scan_log()})
 
 
 def still_plan(spec_json, prefix, title, stem):

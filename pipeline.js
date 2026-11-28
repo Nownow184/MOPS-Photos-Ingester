@@ -65,7 +65,7 @@ function modernizeCommands(cmds, log, threads) {
       if (k >= 0) { cmds.vcmd[k + 1] = String(threads); }
     }
   }
-  log('[engine] ffmpeg>=8 command deltas applied (as the current Converter): no -top, setts bsf on rewrap, -r ' + rate + ' on mux output, threads ' + (threads > 1 ? threads : 'unchanged'));
+  log('[engine] ffmpeg>=8 command deltas applied: no -top, setts bsf on rewrap, -r ' + rate + ' on mux output, threads ' + (threads > 1 ? threads : 'unchanged'));
 }
 
 function hex(u8) { return Array.from(u8, (b) => b.toString(16).padStart(2, '0')).join(''); }
@@ -76,14 +76,33 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
   const J = (s) => JSON.parse(s);
 
   // ---- stage 1: bring the picture to raw frames with the original Python ----
-  stage('prepare', 'Preparing the picture (Pillow)');
+  stage('prepare', 'Preparing the picture');
   let prep;
   if (kind === 'photo') {
     // Which decoder? Pillow (+ pillow-heif for HEIC/HEIF/AVIF) through the unchanged photo.py, as the original; stills
     // Pillow cannot open but ffmpeg can (the Converter decodes those with ffmpeg) are converted to PNG by the wasm ffmpeg first.
     let { filename, bytes } = input;
     const dot = filename.lastIndexOf('.');
-    const ext = dot >= 0 ? filename.slice(dot).toLowerCase() : '';
+    let ext = dot >= 0 ? filename.slice(dot).toLowerCase() : '';
+    // A picture above the pixel budget is scaled down BEFORE it reaches Pyodide / ffmpeg (the output is 1920x1080; the Converter's canvas needs at most
+    // 1920 x Canvas quality (3.0) = 5760 px wide, so 32 MP loses nothing). The browser decodes and resizes it outside wasm memory, EXIF orientation applied.
+    const pxBudget = (input.shrinkPixels || 32e6);
+    if (input.dims && input.dims[0] * input.dims[1] > pxBudget && ['.jpg', '.jpeg', '.jfif', '.png', '.bmp', '.webp', '.avif', '.ico'].includes(ext)
+        && typeof createImageBitmap === 'function' && typeof OffscreenCanvas === 'function') {
+      const [w0, h0] = input.dims;
+      const k = Math.sqrt(pxBudget / (w0 * h0));
+      const tw = Math.max(1, Math.floor(w0 * k)), th = Math.max(1, Math.floor(h0 * k));
+      stage('prepare', `Resizing the ${(w0 * h0 / 1e6).toFixed(1)} MP picture`);
+      const bmp = await createImageBitmap(new Blob([bytes]), { resizeWidth: tw, resizeHeight: th, resizeQuality: 'high' });
+      const cv = new OffscreenCanvas(bmp.width, bmp.height);
+      cv.getContext('2d').drawImage(bmp, 0, 0);
+      const ow = bmp.width, oh = bmp.height;
+      bmp.close();
+      bytes = new Uint8Array(await (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      filename = filename.slice(0, dot) + '.png'; ext = '.png';
+      stage('note', `Picture is ${(w0 * h0 / 1e6).toFixed(1)} MP: resized to ${ow}x${oh} for the browser (the output is 1920x1080 anyway)`);
+      log(`[decode] ${w0}x${h0} -> ${ow}x${oh} by the browser (resizeQuality high), PNG ${(bytes.length / 1048576).toFixed(1)} MB`);
+    }
     const sup = J(await py.call('photo_support', filename));
     log(`[decode] ${filename}: ${sup.ok ? 'Pillow' + (sup.heif && /\.(heic|heif|avif)$/.test(ext) ? ' + pillow-heif (libheif)' : '') : 'not a Pillow format'}`);
     if (!sup.ok || FFMPEG_FIRST_EXTS.includes(ext)) {
@@ -97,8 +116,8 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
         filename = filename.slice(0, filename.length - ext.length) + '.png';
         log('[decode] AVIF decoded by the browser (libheif here has no AV1 decoder)');
       } else if (FFMPEG_STILL_EXTS.includes(ext) || FFMPEG_FIRST_EXTS.includes(ext)) {
-        if (ext === '.exr' && ff.modern) { throw userErr('EXR stills cannot be decoded by this build (the ffmpeg 9.0.2 core has no EXR decoder). Convert the picture to PNG or TIFF first.'); }
-        stage('decode', 'Decoding the still with ffmpeg');
+        if (ext === '.exr' && ff.modern) { throw userErr('EXR pictures cannot be read here. Convert the picture to PNG or TIFF first.'); }
+        stage('decode', 'Decoding the picture');
         await ff.write('still_in' + ext, bytes);
         const rc0 = await ff.exec(['-hide_banner', '-loglevel', 'error', '-i', 'still_in' + ext, '-frames:v', '1', '-pix_fmt', 'rgba', 'still_out.png']);
         await ff.unlink('still_in' + ext);
@@ -111,7 +130,7 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
       } else {
         throw userErr(`${ext || '(no extension)'} is not an image format this page accepts.`);
       }
-      stage('prepare', 'Preparing the picture (Pillow)');
+      stage('prepare', 'Preparing the picture');
     }
     // The Converter route: the picture is decoded to raw pixels here and ffmpeg builds the clip with the Converter's own graph
     // (py/web_still.py = verbatim Converter source; the options are the Picture Mode options of the page).
@@ -119,6 +138,9 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
     stage('prepare', 'Decoding the picture');
     const dec = J(await py.call('still_decode', filename));
     for (const l of dec.log) { log('[py] ' + l); }
+    if (dec.reduced) {
+      stage('note', `Picture is ${(dec.reduced.from[0] * dec.reduced.from[1] / 1e6).toFixed(1)} MP: resized to ${dec.reduced.to[0]}x${dec.reduced.to[1]} for the browser (the output is 1920x1080 anyway)`);
+    }
     await ff.write('still.rgb', await py.readFile('/work/still.raw'));
     await py.unlink('/work/still.raw');
     const popts = Object.assign({}, input.options || {});
@@ -131,8 +153,22 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
       const all = [...lines.matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)];
       if (all.length) { const m = all[all.length - 1]; alphaBox = [+m[1], +m[2], +m[3], +m[4]]; }
     }
+    let barsBox = null;
+    const needBars = ['AutoFast', 'AutoShadow'].includes(popts.curtain) || ['Fit', 'Fill'].includes(popts.auto_crop);
+    if (needBars) {                                                  // the Converter's black-bar scan (same downscale, same analysis)
+      stage('prepare', 'Looking for black bars');
+      const bspec = JSON.stringify({ ext: ext || '.png', width: dec.w, height: dec.h, pix: dec.pix });
+      const req = J(await py.call('still_bar_request', bspec));
+      const rc0 = await ff.exec(req.ffmpeg_args);
+      if (rc0 !== 0) { throw new Error(`black-bar scan failed (exit ${rc0})`); }
+      const raw = await ff.read(req.output_name);       // left in the worker's in-memory FS; the worker ends with the job
+      await py.writeFile('/work/bars.raw', raw);
+      barsBox = J(await py.call('still_bar_result', bspec));
+      for (const l of barsBox.log) { log('[bars] ' + l); }
+      barsBox = barsBox.box;
+    }
     stage('prepare', 'Building the picture graph');
-    const spec = { ext: ext || '.png', width: dec.cw || dec.w, height: dec.ch || dec.h, feed_width: dec.w, feed_height: dec.h, pix: dec.pix, has_alpha: dec.has_alpha, alpha_bbox: alphaBox,
+    const spec = { ext: ext || '.png', width: dec.cw || dec.w, height: dec.ch || dec.h, feed_width: dec.w, feed_height: dec.h, pix: dec.pix, has_alpha: dec.has_alpha, alpha_bbox: alphaBox, bars_box: barsBox,
       opts: popts, target: format === 'mp4' ? 'mp4' : 'mxf' };
     prep = J(await py.call('still_plan', JSON.stringify(spec), prefix, title, dec.stem));
     for (const n of prep.plan.notes || []) { log('[plan] ' + n); }
@@ -148,7 +184,7 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
   // ---- Photo MP4 choice: one ffmpeg run from the same fitted frame; no AVC-Intra byte layer ----
   if (kind === 'photo' && format === 'mp4') {
     const part = prep.parts[0];
-    stage('mp4', `Encoding H.264 MP4, ${part.plan.frames / 25} s (${ff.label || 'wasm'})`);
+    stage('mp4', `Encoding the MP4, ${part.plan.frames / 25} s`);
     const enc = MP4.encoder.slice();
     if (ff.modern) { const ti = enc.indexOf('-top'); if (ti >= 0) { enc.splice(ti, 2); } }   // ffmpeg >= 8 rejects -top (tff comes from the interlace filter)
     // The picture graph is the Converter's (1920x1080, range pins pc:pc, BT.709); the MP4 tail converts full range to the limited range
@@ -207,14 +243,14 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
     log('CMD(rewrap): ' + cmds.orig.rewrap.join(' '));
     log('CMD(mux): ' + cmds.orig.mux.join(' '));
 
-    stage('encode', `${tag}: AVC-Intra Class 50 encode, ${part.n_frames / (part.fps || 25)} s (${ff.label || 'wasm'})`);
+    stage('encode', `${tag}: encoding, ${part.n_frames / (part.fps || 25)} s`);
     rc = await ff.exec(cmds.vcmd);
     if (rc !== 0) { throw new Error(`AVC-I encode failed (exit ${rc})`); }
     const h264 = await ff.read('enc.h264');
     await ff.unlink('enc.h264'); await ff.unlink(part.mov);
     await py.writeFile('/work/enc.h264', h264);
 
-    stage('patch', `${tag}: server byte patch (unchanged avci_core.py)`);
+    stage('patch', `${tag}: finishing the stream`);
     const plen = await py.call('patch_stream', seedHex);
     log(`[AVC-I] stream patched, ${plen} bytes`);
     await py.unlink('/work/enc.h264');
@@ -222,7 +258,7 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
     await py.unlink('/work/patched.h264');
     await ff.write('patched.h264', patched);
 
-    stage('mux', `${tag}: rewrap and MXF mux`);
+    stage('mux', `${tag}: writing the MXF`);
     rc = await ff.exec(cmds.rewrap);
     if (rc !== 0) { throw new Error(`NUT rewrap failed (exit ${rc})`); }
     await ff.unlink('patched.h264');
@@ -233,7 +269,7 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
     await ff.unlink('out.mxf');
 
     // ---- born-guilty gate: file lives at its stamped name until verified ----
-    stage('gate', `${tag}: header verification gate`);
+    stage('gate', `${tag}: checking the file`);
     await py.writeFile(cmds.stamped, mxf);
     const g = J(await py.call('gate', cmds.stamped, cmds.clean));
     for (const l of g.log) { log('[py] ' + l); }

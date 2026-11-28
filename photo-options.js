@@ -5,10 +5,17 @@
 export const PIC_DEFAULTS = Object.freeze({
   pic_mode: 'Fast', pic_blur: 15, curtain_brightness: -0.08, pic_dur: 12, pic_zoom_rate: 0.15,
   pic_canvas: 2.0, pic_alpha_crop: true, pic_news_ticker: false, pic_ticker_height: 200,
+  curtain: 'None', auto_crop: 'None', lowpass: 0,
 });
 
 const MODES = [['Fast', 'Fast (moving bg)'], ['Standard', 'Standard (curtain)'], ['Shadow', 'Shadow (slow)'],
   ['FastShadow', 'Fast Shadow (moving bg)'], ['Source', 'Source (no zoom)']];
+
+const CURTAINS = [['None', 'None'], ['Fast', 'Fast'], ['Shadow', 'Shadow'], ['AutoFast', 'Auto-Detect'], ['AutoShadow', 'Auto-Detect Shadow']];
+const CROPS = [['None', 'Off', ''],
+  ['Fit', 'Auto-Fit (detect & letterbox)', 'Detects black bars in the picture and removes them before the picture is placed in the frame.'],
+  ['Fill', 'Auto-Fill (detect & fill)', 'Detects black bars in the picture and removes them before the picture is placed in the frame.']];
+const LOWPASS = [[0, 'Off'], [1, 'Simple']];
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const el = (tag, attrs = {}, ...kids) => {
@@ -105,7 +112,35 @@ export function mountPictureOptions(root, onChange = () => {}) {
     el('label', { class: 'plabel', for: 'pic-ticker-h', text: '  Height (px):' }), tickH,
     el('span', { class: 'phelp', text: '  (photo sits in upper frame, top-anchored)' }));
 
-  root.append(modeRow, blur.row, dark.row, durRow, canvas.row, alphaRow, tickRow);
+  // Processing-tab options that reach a still in the Converter: Curtain, Crop Mode, Anti-flicker (same labels and values)
+  const radioRow = (id, name, label, items, def, note) => {
+    const row = el('div', { class: 'prow wrap', id });
+    row.append(el('span', { class: 'plabel', text: label }));
+    for (const it of items) {
+      const input = el('input', { type: 'radio', name, value: String(it[0]) });
+      if (String(it[0]) === String(def)) { input.checked = true; }
+      const lab = el('label', { class: 'radio' }, input, ' ' + it[1]);
+      if (it[2]) { lab.title = it[2]; }
+      row.append(lab);
+    }
+    if (note) { row.append(el('span', { class: 'phelp', text: note })); }
+    return row;
+  };
+  const curtainRow = radioRow('row-curtain', 'pic-curtain', 'Curtain:', CURTAINS, 'None', '\u2190 crops vertical content from landscape frame');
+  const cropRow = radioRow('row-crop', 'pic-crop', 'Crop Mode:', CROPS, 'None', '');
+  const lowRow = radioRow('row-lowpass', 'pic-lowpass', 'Anti-flicker (lowpass):', LOWPASS, 0, '  \u2014 fixes flickering fine detail in interlaced output');
+  const warn = el('div', { class: 'perr', id: 'pic-warn', role: 'alert' });
+  warn.hidden = true;
+  const radioVal = (name, def) => (root.querySelector(`input[name="${name}"]:checked`) || { value: def }).value;
+  const validate = () => {
+    // Converter _validate_combination: Curtain Fast/Shadow cannot be combined with any Crop Mode other than Off
+    const msg = (['Fast', 'Shadow'].includes(radioVal('pic-curtain', 'None')) && radioVal('pic-crop', 'None') !== 'None')
+      ? 'Curtain (Fast/Shadow) cannot be combined with Auto Crop. Turn one of them off.' : '';
+    warn.textContent = msg; warn.hidden = !msg;
+    return msg;
+  };
+  for (const r of [curtainRow, cropRow, lowRow]) { r.addEventListener('change', () => { validate(); fire(); }); }
+  root.append(modeRow, blur.row, dark.row, durRow, canvas.row, alphaRow, tickRow, curtainRow, cropRow, lowRow, warn);
 
   // Source mode hides the background/zoom rows (no curtain, no zoom); a user mode change resets the canvas to 2.0
   const hideInSource = [blur.row, dark.row, durRow, canvas.row];
@@ -125,9 +160,11 @@ export function mountPictureOptions(root, onChange = () => {}) {
         pic_dur: Math.round(parseFloat(dur.value)) || 12, pic_zoom_rate: Math.round(zoom.get() * 100) / 100,
         pic_canvas: Math.round(canvas.get() * 10) / 10, pic_alpha_crop: alpha.checked,
         pic_news_ticker: tick.checked, pic_ticker_height: Math.round(parseFloat(tickH.value)) || 200,
+        curtain: radioVal('pic-curtain', 'None'), auto_crop: radioVal('pic-crop', 'None'), lowpass: parseInt(radioVal('pic-lowpass', '0'), 10),
       };
     },
   };
+  api.validate = validate;
   api.set = (o) => {                       // used by "load settings"-style callers and by the test harness
     if (o.pic_mode) { const r = modeRow.querySelector(`input[value="${o.pic_mode}"]`); if (r) { r.checked = true; } modeChanged(false); }
     if (o.pic_blur !== undefined) { blur.set(o.pic_blur, false); }
@@ -139,7 +176,10 @@ export function mountPictureOptions(root, onChange = () => {}) {
     if (o.pic_alpha_crop !== undefined) { alpha.checked = o.pic_alpha_crop; }
     if (o.pic_news_ticker !== undefined) { tick.checked = o.pic_news_ticker; }
     if (o.pic_ticker_height !== undefined) { tickH.value = String(o.pic_ticker_height); }
-    fire();
+    for (const [k, name] of [['curtain', 'pic-curtain'], ['auto_crop', 'pic-crop'], ['lowpass', 'pic-lowpass']]) {
+      if (o[k] !== undefined) { const r = root.querySelector(`input[name="${name}"][value="${o[k]}"]`); if (r) { r.checked = true; } }
+    }
+    validate(); fire();
   };
   canvasFloor(); modeChanged(false);
   return api;

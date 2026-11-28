@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Credit and Photo to broadcast MXF (static port)</title>
+<title>GFX Credit and Photo</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <script>
@@ -37,16 +37,6 @@
   <button class="tab" id="tab-photo" type="button" role="tab" aria-selected="false" aria-controls="panel-photo" data-tab="photo" tabindex="-1">🖼 Photo</button>
 </nav>
 
-<div class="notice" id="notice" role="note">
-  <strong>Not playout-tested.</strong> The MXF files made here are AVC-Intra Class 50 (1080 50i) produced by an
-  <em>in-browser ffmpeg build</em> with the Converter&rsquo;s AVC-Intra byte layer run unchanged in Python.
-  They have <strong>not</strong> been played out on a broadcast server. Do not air a file from this page before a real playout test.
-  The default engine is ffmpeg <b>9.0.2</b> (multi-thread), the same version the Converter ships. In our tests the <b>Credit</b> MXF pair matched the Converter&rsquo;s own output in every NAL unit of every frame
-  (headers, identity SEI, slices, audio), when both were given the same frame. For <b>Photo</b> the headers, SEI and audio matched but the picture slices do <em>not</em>: the Converter
-  decodes and scales the picture with its own ffmpeg filter graph, which the browser build cannot reproduce bit for bit (about 48&ndash;55 dB PSNR between the two pictures).
-  If your browser cannot run the 9.0.2 engine (no cross-origin isolation, too few threads) the page falls back to ffmpeg <b>5.1.4</b> (single thread), whose picture data differs from the Converter&rsquo;s.
-  The Photo tab&rsquo;s MP4 choice is a plain H.264 web/transmission copy without the AVC-Intra server byte layer.
-</div>
 
 <section id="panel-credit" role="tabpanel" aria-labelledby="tab-credit">
 <main class="layout">
@@ -113,11 +103,10 @@
       <div class="banner stamp" data-r="stamp" role="alert" hidden></div>
       <div data-r="results" class="results"></div>
       <details class="logbox"><summary>Encode log</summary><pre data-r="log"></pre></details>
-      <p class="help"><b>PNG</b> is one transparent RGBA picture of the credit (the FILL), 1920&times;1080. <b>MXF</b> delivers the FILL and the MATTE as two files from one click; they are made from this same frame, FILL composited over black and MATTE from its alpha, as in the original. Files are named <code>PREFIX TITLE CREDIT FILL.mxf</code> and <code>... MATTE.mxf</code>. The MXF takes about a minute to build in the browser.</p>
+      <p class="help"><b>PNG</b> is one transparent RGBA picture of the credit (the FILL), 1920&times;1080. <b>MXF</b> delivers the FILL and the MATTE as two files from one click; they are made from this same frame, FILL composited over black and MATTE from its alpha. Files are named <code>PREFIX TITLE CREDIT FILL.mxf</code> and <code>... MATTE.mxf</code>. The MXF takes about a minute to build in the browser.</p>
     </fieldset>
     </div>
 
-    <p class="font-note" id="font-note"></p>
   </section>
 
   <aside class="preview-pane">
@@ -148,19 +137,23 @@
   <section class="options">
     <fieldset class="group">
       <legend>Image file</legend>
+      <div class="dropzone" id="photo-drop" tabindex="0" role="button" aria-label="Drop a picture here or click to choose">
+        <div class="dz-text">Drop a picture here or click to choose</div>
       <div class="row">
         <span class="file-name grow" id="photo-name">No image chosen</span>
         <label class="btn file-btn">Choose&hellip;
           <input id="photo-file" type="file" accept=".jpg,.jpeg,.jfif,.png,.bmp,.tif,.tiff,.webp,.dpx,.exr,.dng,.tga,.avif,.heic,.heif,.jxl,.ico,.psd,.fits,.hdr,.sgi,.pcx,.qoi,.jp2,.j2k,.jpc,.ppm,.pgm,.pbm,.pnm,.pam,.xpm,.xwd,.ras,.wbmp" hidden>
         </label>
       </div>
-      <p class="help">The same still types as the MOPS Converter: JPEG, PNG, TIFF, BMP, WebP, <b>HEIC/HEIF (iPhone)</b>, AVIF, TGA, PSD, ICO, PCX, SGI, QOI, FITS, Netpbm, DPX, EXR, JPEG 2000, XWD/XPM/RAS. The picture never leaves this page.
-      EXIF rotation is applied. JPEG XL, Radiance HDR and WBMP cannot be decoded in the browser (convert them first). Limits for browser memory: 30 MB file, 40 megapixels.</p>
+      </div>
+      <p class="note" id="photo-drop-msg" role="status" aria-live="polite" hidden></p>
+      <p class="help">You can also drop a picture anywhere on the page, or paste one (Ctrl+V). Accepted: JPEG, PNG, TIFF, BMP, WebP, <b>HEIC/HEIF (iPhone)</b>, AVIF, TGA, PSD, ICO, PCX, SGI, QOI, FITS, Netpbm, DPX, JPEG 2000, XWD/XPM/RAS. The picture never leaves this page.
+      EXIF rotation is applied. JPEG XL, EXR, Radiance HDR, WBMP and ZIP-compressed TIFF cannot be decoded in the browser (convert them first). Limits: 100 MB file; pictures above 32 megapixels are scaled down automatically in the browser (the output is 1920&times;1080 anyway), up to 300 MP.</p>
     </fieldset>
     <fieldset class="group" id="pic-options">
       <legend>Picture Mode (for image files)</legend>
       <div id="pic-options-body"></div>
-      <p class="help">The same options and defaults as the MOPS Converter. A picture that is not 16:9 gets the blurred-background curtain; a 16:9 picture fills the frame. Default: 12 s with the 15&nbsp;% Ken Burns zoom.</p>
+      <p class="help">A picture that is not 16:9 gets the blurred-background curtain; a 16:9 picture fills the frame. Default: 12 s with the 15&nbsp;% Ken Burns zoom.</p>
     </fieldset>
     <div id="photo-out">
     <fieldset class="group">
@@ -170,12 +163,8 @@
         <label class="inline grow">Title <input class="text grow" data-r="title" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="defaults to the file name"></label>
       </div>
       <div class="row wrap">
-        <span class="label">Output:</span>
-        <label class="radio"><input type="radio" name="photo-format" value="mxf" checked> MXF <span class="muted">(AVC-Intra Class 50, broadcast)</span></label>
-        <label class="radio"><input type="radio" name="photo-format" value="mp4"> MP4 <span class="muted">(H.264, 8 Mbps)</span></label>
-      </div>
-      <div class="row wrap">
-        <button class="btn primary" data-r="go" type="button" disabled>Make MXF</button>
+        <button class="btn primary" data-r="go" type="button" disabled title="AVC-Intra Class 50, 1080 50i">Download MXF</button>
+        <button class="btn primary" id="photo-go-mp4" type="button" disabled title="H.264, 8 Mbps, 1080 50i">Download MP4</button>
         <button class="btn" data-r="cancel" type="button" hidden>Cancel</button>
         <span class="note" data-r="status" aria-live="polite"></span>
       </div>
@@ -185,6 +174,7 @@
       <div class="banner stamp" data-r="stamp" role="alert" hidden></div>
       <div data-r="results" class="results"></div>
       <details class="logbox"><summary>Encode log</summary><pre data-r="log"></pre></details>
+      <p class="help"><b>MXF</b>: AVC-Intra Class 50, 1080 50i. <b>MP4</b>: H.264, 8 Mbps, 1080 50i. One click builds the file and saves it.</p>
     </fieldset>
     </div>
   </section>
@@ -198,10 +188,11 @@
 </main>
 </section>
 
-<footer class="font-note" style="margin:0 14px 16px"><a href="THIRD_PARTY_NOTICES.txt" style="color:#a0a0c0">Third-party components and licences</a> (ffmpeg 9.0.2 / 5.1.4 wasm, x264, Pyodide, Pillow, pillow-heif / libheif / libde265).</footer>
+<footer class="font-note" style="margin:0 14px 16px"><a href="THIRD_PARTY_NOTICES.txt" style="color:#a0a0c0">Third-party components and licences</a></footer>
 
 <script src="credit.js"></script>
 <script src="ui.js"></script>
 <script type="module" src="app.js"></script>
+<div id="drop-overlay" hidden aria-hidden="true"><div class="drop-overlay-box">Drop the picture to load it</div></div>
 </body>
 </html>

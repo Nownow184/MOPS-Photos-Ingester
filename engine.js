@@ -14,8 +14,9 @@ export { FORMAT };
 
 // Fixed, hard-coded limits (wasm32 memory). The clip itself is fixed at the original's default length.
 export const LIMITS = Object.freeze({
-  maxImageBytes: 30 * 1024 * 1024,
-  maxImagePixels: 40 * 1000 * 1000,
+  maxImageBytes: 100 * 1024 * 1024,        // file size read into the page
+  maxImagePixels: 300 * 1000 * 1000,       // refuse beyond this (the browser decoder / canvas limits)
+  shrinkPixels: 32 * 1000 * 1000,          // larger pictures are scaled down to about this many pixels before the encoder (the output is 1920x1080)
 });
 
 export const ENGINES = Object.freeze({
@@ -23,13 +24,13 @@ export const ENGINES = Object.freeze({
     id: 'mt', modern: true,
     worker: 'ffmpeg-worker-mt.js?core=n9.0.2',
     label: 'ffmpeg 9.0.2, multi-thread',
-    note: 'the same ffmpeg version as the Converter',
+    status: '',
   }),
   st: Object.freeze({
     id: 'st', modern: false,
     worker: 'ffmpeg-worker.legacy514.js',
     label: 'ffmpeg 5.1.4, single-thread',
-    note: 'FALLBACK: picture data differs from the Converter’s ffmpeg 9.0.2',
+    status: 'Compatibility mode (slower).',
   }),
 });
 const MIN_THREADS = 2;
@@ -49,7 +50,7 @@ export function engineAvailability() {
 export function engineStatus() {
   const a = engineAvailability();
   const e = a.mt ? ENGINES.mt : ENGINES.st;
-  return { id: e.id, text: `Engine: ${e.label} (${e.note}${a.mt ? `; ${a.threads} threads` : `; multi-thread unavailable: ${a.reason}`}).`, fallback: !a.mt };
+  return { id: e.id, text: e.status, fallback: !a.mt };
 }
 
 function rpc(worker, onPush, tag) {
@@ -95,7 +96,7 @@ async function attempt(eng, threads, { kind, format, input, prefix, title, onSta
   const work = async () => {
     const callF = rpc(wf, (d) => { if (d.log !== undefined && onLog) { onLog('[ffmpeg] ' + d.log); } if (d.progress !== undefined && onProgress) { onProgress(d.progress); } }, 'ffFault');
     const callP = rpc(wp, (d) => { if (d.log !== undefined && onLog) { onLog(d.log); } }, 'pyFault');
-    onStage('init', `Loading ${eng.label} and Python (first run downloads about ${eng.id === 'mt' ? '36' : '47'} MB)`);
+    onStage('init', `Loading the encoder (first run downloads about ${eng.id === 'mt' ? '36' : '47'} MB)`);
     const [, pyInfo] = await Promise.all([callF('init', {}), callP('init', {})]);
     if (onLog) { onLog('[engine] ' + pyInfo + ' (Pyodide 314.0.8); ' + eng.label + ' ready'); }
     if (onEngine) { onEngine(eng); }

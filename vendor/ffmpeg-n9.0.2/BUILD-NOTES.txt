@@ -4,7 +4,7 @@ What it is
   FFmpeg n9.0.2 (git tag n9.0.2, https://github.com/FFmpeg/FFmpeg.git) with the x264 H.264 encoder, compiled to WebAssembly
   with Emscripten 7.0.1 (ac0578743420bcbe9a4f77d0b6599c25f8d43702), POSIX-threads build (multi-thread; needs SharedArrayBuffer,
   i.e. a cross-origin-isolated page: see coi-sw.js and index.html). Only the ffmpeg command line tool (fftools) is linked; there is
-  no ffprobe and no ffplay in this core. This is the same ffmpeg version as the MOPS Converter's own ffmpeg.exe (9.0.2).
+  no ffprobe and no ffplay in this core.
   Licence of the combined binary: GNU GPL version 2 or later (FFmpeg configured --enable-gpl, plus x264 GPL-2.0-or-later).
   Emscripten runtime code in ffmpeg-core.js: MIT / University of Illinois-NCSA licence (https://github.com/emscripten-core/emscripten).
 

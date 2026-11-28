@@ -125,10 +125,6 @@
     }
   });
 
-  $('font-note').textContent =
-    'Typeface: generic bold system font (' + C.FONT_STACK.split(',')[0].replace(/"/g, '') +
-    ' or the next one available). The original uses a licensed house face that is not included, so text widths and letter shapes differ from the on-air original.';
-
   // Optional presets from the address bar, e.g. index.html?site=youtube&credit=nasa&style=C&corner=tl
   const q = new URLSearchParams(location.search);
   if (C.SITES[q.get('site')]) { elSite.value = q.get('site'); }
