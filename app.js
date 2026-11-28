@@ -18,7 +18,8 @@ function activate(name) {
   }
 }
 for (const t of tabs) { t.addEventListener('click', () => activate(t.dataset.tab)); }
-const startTab = new URLSearchParams(location.search).get('tab');
+const startQ = new URLSearchParams(location.search);
+const startTab = startQ.get('tab') || (['credit', 'site', 'link', 'style', 'corner'].some((k) => startQ.has(k)) ? 'credit' : 'photo');
 if (startTab === 'photo' || startTab === 'credit') { activate(startTab); }
 
 // ---- Credit: FILL + MATTE MXF pair from the frame the tab already renders ----

@@ -33,12 +33,12 @@
 </header>
 
 <nav class="tabs" role="tablist" aria-label="Generators">
-  <button class="tab is-active" id="tab-credit" type="button" role="tab" aria-selected="true" aria-controls="panel-credit" data-tab="credit">📣 CREDIT</button>
-  <button class="tab" id="tab-photo" type="button" role="tab" aria-selected="false" aria-controls="panel-photo" data-tab="photo" tabindex="-1">🖼 Photo</button>
+  <button class="tab is-active" id="tab-photo" type="button" role="tab" aria-selected="true" aria-controls="panel-photo" data-tab="photo">🖼 Photo</button>
+  <button class="tab" id="tab-credit" type="button" role="tab" aria-selected="false" aria-controls="panel-credit" data-tab="credit" tabindex="-1">📣 CREDIT</button>
 </nav>
 
 
-<section id="panel-credit" role="tabpanel" aria-labelledby="tab-credit">
+<section id="panel-credit" role="tabpanel" aria-labelledby="tab-credit" hidden>
 <main class="layout">
   <section class="options">
 
@@ -132,7 +132,7 @@
 </main>
 </section>
 
-<section id="panel-photo" role="tabpanel" aria-labelledby="tab-photo" hidden>
+<section id="panel-photo" role="tabpanel" aria-labelledby="tab-photo">
 <main class="layout">
   <section class="options">
     <fieldset class="group">

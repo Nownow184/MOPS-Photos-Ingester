@@ -252,13 +252,35 @@ def still_bar_result(spec_json):
     return json.dumps({"box": box, "log": web_still.bar_scan_log()})
 
 
+def _converter_sanitize(name):
+    """converter/naming.py sanitize_filename: accents folded, symbols to spaces, single spaces, upper case."""
+    import unicodedata
+    s = unicodedata.normalize("NFC", str(name or ""))
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
+    s = re.sub(r"[^A-Za-z0-9% ]", " ", s)
+    return re.sub(r"\s+", " ", s).strip().upper()
+
+
+def _converter_still_name(prefix, title, stem, tokens, is_mp4):
+    """converter/naming.py build_output_filename for a still: '[PREFIX ]NAME  TOKENS'. A set title replaces the file name; MXF gets
+    the prefix unless the name already holds it as a word, MP4 never does (as the Converter). No FILL: a still has no MATTE."""
+    base = _converter_sanitize(_text(title)) or _converter_sanitize(stem) or "PICTURE"
+    pfx = _converter_sanitize(prefix)
+    name = base
+    if not is_mp4 and pfx and not re.search(r"\b" + re.escape(pfx) + r"\b", base):
+        name = f"{pfx} {base}"
+    if tokens:
+        name += "  " + " ".join(tokens)
+    return name
+
+
 def still_plan(spec_json, prefix, title, stem):
     """spec -> the Converter's graph for this picture and options (web_still.plan), wrapped as an encode part."""
     import web_still
     spec = json.loads(spec_json)
     plan = json.loads(web_still.plan(spec_json))
-    base = naming(prefix, title, stem, "PHOTO")
-    part = {"label": "FILL", "name": f"{base} FILL", "mov": "still.rgb", "raw": "still.rgb", "rawpath": "/work/still.raw",
+    base = _converter_still_name(prefix, title, stem, plan.get("name_tokens") or [], spec.get("target") == "mp4")
+    part = {"label": "Photo", "name": base, "mov": "still.rgb", "raw": "still.rgb", "rawpath": "/work/still.raw",
             "w": spec["width"], "h": spec["height"], "n_frames": plan["frames"], "fps": 25, "kind": "still", "plan": plan}
     return json.dumps({"base": base, "parts": [part], "plan": plan, "log": take_log()})
 

@@ -2110,6 +2110,29 @@ _OPT_KEYS = ("pic_mode", "pic_blur", "curtain_brightness", "pic_dur", "pic_zoom_
              "pic_news_ticker", "pic_ticker_height", "curtain", "auto_crop", "curtain_blur", "lowpass")
 
 
+def _still_name_tokens(info, opts):
+    """Output-name suffix tokens for a still, as converter/naming.py build_auto_suffix_parts builds them (v1.3.20.36), limited to
+    the options this page has: curtain, crop mode, PIC Z / PIC CZ. info = the Converter's labelling info (cropped size after an
+    auto-curtain bar scan), opts = the options after the auto-curtain was resolved, as the Converter renames after detection."""
+    parts = []
+    curtain = getattr(opts, "curtain", "None")
+    if curtain != "None":
+        if curtain in ("AutoFast", "AutoShadow"):
+            parts.append("CURTAIN A" + ("S" if curtain == "AutoShadow" else ""))
+        else:
+            parts.append("CURTAIN" + (" S" if curtain == "Shadow" else ""))
+    w, h = int(getattr(info, "width", 0) or 0), int(getattr(info, "height", 0) or 0)
+    crop_token = "HI RES CROP" if (w <= 0 and h <= 0) or max(w, h) >= 1080 else "CROP"
+    auto_crop = getattr(opts, "auto_crop", "None")
+    if auto_crop == "CropZoom":
+        parts.append(crop_token)
+    elif auto_crop != "None":
+        parts.append(crop_token + (" FILL" if auto_crop == "Fill" else ""))
+    is_16_9 = w > 0 and h > 0 and abs(w * 9 - h * 16) <= h * 16 // 25
+    parts.append("PIC Z" if (is_16_9 or getattr(opts, "pic_mode", "Fast") not in ("Standard", "Shadow")) else "PIC CZ")
+    return parts
+
+
 def plan(spec_json):
     """Plans one still-image encode exactly as MOPS Converter v1.3.20.31 would.
 
@@ -2300,6 +2323,7 @@ def _plan_core(spec, target, browser):
         "canvas": cw,
         "kind": kind,
         "effective_opts": {k: getattr(opts, k) for k in _OPT_KEYS},
+        "name_tokens": _still_name_tokens(_pic_labeling_info, opts),
         "notes": notes,
         "notes_browser": notes_browser,
     }
