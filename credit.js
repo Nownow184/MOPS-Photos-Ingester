@@ -21,7 +21,7 @@
   // ------------------------------------------------------------------
   const FRAME_W = 1920;
   const FRAME_H = 1080;
-  const EDGE_X = 204;          // leading edge inset (mirrored for top-right)
+  const EDGE_X = 112;          // leading edge inset (mirrored for top-right); Converter v1.3.20.31 (was 204)
   const TOP_Y = 117;           // strap top edge from the top of the frame
   const SS = 4;                // supersample factor, as in the original
   const CHIP_EXPONENT = 5.0;   // squircle exponent (Apple-style continuous corner)
@@ -33,6 +33,7 @@
   // ------------------------------------------------------------------
   // platform identities (colours are the brands' published values)
   // ------------------------------------------------------------------
+  const CUSTOM_DEFAULT_BG = '#FF0800';   // house red (Converter SC_CUSTOM_DEFAULT_BG), was blue #2B6CB0
   const SITES = {
     x: { name: 'X', bg: '#000000', chip: '#000000', glyph: '#FFFFFF', fg: '#FFFFFF', prefix: '@', locked: true },
     reddit: { name: 'Reddit', bg: '#FF4500', chip: '#FF4500', glyph: '#FFFFFF', fg: '#FFFFFF', prefix: 'r/' },
@@ -47,7 +48,7 @@
     youtube: { name: 'YouTube', bg: '#FF0033', chip: '#FF0033', glyph: '#FFFFFF', fg: '#FFFFFF', prefix: '@' },
     tiktok: { name: 'TikTok', bg: '#131313', chip: '#131313', glyph: '#FFFFFF', fg: '#FFFFFF', prefix: '@', locked: true },
     // operator-defined platform: no mark we may invent, so no icon block at all
-    custom: { name: 'Custom', bg: '#2B6CB0', chip: '#2B6CB0', glyph: '#FFFFFF', fg: '#FFFFFF', prefix: '' },
+    custom: { name: 'Custom', bg: CUSTOM_DEFAULT_BG, chip: CUSTOM_DEFAULT_BG, glyph: '#FFFFFF', fg: '#FFFFFF', prefix: '' },
   };
   const SITE_ORDER = ['x', 'reddit', 'instagram', 'facebook', 'youtube', 'tiktok', 'custom'];
   const SITE_LABELS = {
@@ -91,6 +92,28 @@
     if (t.length === 3) { t = t.split('').map((c) => c + c).join(''); }
     if (!/^[0-9a-fA-F]{6}$/.test(t)) { return dflt; }
     return [parseInt(t.slice(0, 2), 16), parseInt(t.slice(2, 4), 16), parseInt(t.slice(4, 6), 16)];
+  }
+  /** WCAG relative luminance of an [r,g,b] colour (Converter _sc_rel_lum). */
+  function relLum(rgb) {
+    const lin = (c) => { c = c / 255.0; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  }
+  /**
+   * The brand colour moved toward white (black on a light bar) in 20 steps until it reaches the
+   * target WCAG contrast against the bar (Converter _sc_kicker_colour).
+   */
+  function kickerColour(base, bar, target) {
+    target = target == null ? 8.0 : target;
+    const lb = relLum(bar);
+    const far = lb < 0.5 ? [255, 255, 255] : [0, 0, 0];
+    let col = base.slice(0, 3);
+    for (let i = 0; i <= 20; i++) {
+      col = lerp(base.slice(0, 3), far, i / 20.0);
+      const lc = relLum(col);
+      const hi = Math.max(lc, lb), lo = Math.min(lc, lb);
+      if ((hi + 0.05) / (lo + 0.05) >= target) { break; }
+    }
+    return col;
   }
   function rgbCss(c, a) { return a == null ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a})`; }
   function lerp(a, b, t) {
@@ -159,7 +182,7 @@
     const spec = Object.assign({}, SITES[site] || SITES.custom);
     const cust = (opts && opts.custom) || null;
     if (site === 'custom' && cust) {
-      const col = cust.bg || spec.bg;
+      const col = cust.bg || CUSTOM_DEFAULT_BG;
       spec.bg = col;
       spec.chip = col;
       spec.prefix = cust.prefix != null ? cust.prefix : spec.prefix;
@@ -530,7 +553,7 @@
     const txt = handleText(site, handle, o);
     const kick = String(o.kicker || 'CREDIT').toUpperCase();
     const fMain = sizeForCap(o.cap * s);
-    const fKick = sizeForCap(o.cap * 0.52 * s);
+    const fKick = sizeForCap(o.cap * 0.62 * s);
     const main = textBox(txt, fMain);
     const kb = textBox(kick, fKick);
     const barW = blk + after + Math.max(main.tw, kb.tw) + trail;
@@ -539,8 +562,10 @@
     const body = strapWithBlock(site, W, HH, pad, pad, barW, H, blk, rad, hexRgb(o.bar), true, 0.50, o);
     const { img, g } = finish(W, HH, body, 3.0 * s, 150, o);
     const spec = siteSpec(site, o);
-    let kickCol = spec.locked ? hexRgb('#B8B8B8') : hexRgb(spec.bg);
-    if (kickCol[0] + kickCol[1] + kickCol[2] < 200) { kickCol = hexRgb('#B8B8B8'); }   // keep it readable
+    // Converter v1.3.20.31: brand colour lightened until the kicker reaches 8:1 contrast on the bar;
+    // a Custom colour is used exactly as chosen.
+    const kickBase = spec.locked ? hexRgb('#D8D8D8') : hexRgb(spec.bg);
+    const kickCol = site === 'custom' ? kickBase : kickerColour(kickBase, hexRgb(o.bar));
     const tx = pad + blk + after;
     drawText(g, kick, fKick, tx - kb.x0, pad + Math.trunc(H * 0.40), kickCol);
     drawText(g, txt, fMain, tx - main.x0, pad + Math.trunc(H * 0.83), [255, 255, 255]);
@@ -735,7 +760,7 @@
     return r;
   }
 
-  const IG_HOSTS = new Set(['instagram.com', 'www.instagram.com', 'instagr.am', 'www.instagr.am']);
+  const IG_HOSTS = new Set(['instagram.com', 'www.instagram.com', 'm.instagram.com', 'instagr.am', 'www.instagr.am']);
   const IG_RESERVED = new Set(['p', 'reel', 'reels', 'tv', 'stories', 'explore', 'accounts', 's', 'direct',
     'ar', 'about', 'developer', 'legal', 'press', 'brands', 'creators', 'directory', 'email', 'login',
     'register', 'terms', 'privacy', 'help', 'challenge']);
@@ -874,6 +899,14 @@
     }
     const label = SITE_LABELS[info.platform] || info.platform;
     let handle = info.handle;
+    // Converter v1.3.20.31 poster_name(): a purely numeric id is not a usable name.
+    if (handle != null) { handle = String(handle).trim().replace(/^@+/, '').trim(); }
+    if (handle && /^[0-9]+$/.test(handle)) { handle = ''; }
+    // The Converter ignores a handle on a link flagged needs-lookup (e.g. a raw YouTube /channel/UC... id)
+    // and asks the downloader's metadata instead; this page cannot look anything up, so leave the name blank.
+    // Deliberate exception: a Reddit post link keeps its subreddit (the Converter would look up the poster
+    // via metadata); the note below tells the user the community was used.
+    if (handle && info.needsLookup && info.platform !== 'reddit') { handle = ''; }
     if (!handle) {
       return { site: info.platform, handle: null, kind: info.kind,
         note: `That is ${/^[AEIOUX]/.test(label) ? 'an' : 'a'} ${label} link, but this kind of link does not name the poster. ` +

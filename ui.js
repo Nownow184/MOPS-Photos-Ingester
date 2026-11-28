@@ -1,4 +1,4 @@
-/* UI wiring for the static Credit page. All work is local; no network requests. */
+/* UI wiring for the static Credit tab. All work is local; no network requests. */
 (function () {
   'use strict';
   const C = window.Credit;
@@ -7,7 +7,7 @@
   const elLink = $('c-link'), elLinkNote = $('c-link-note'), elSite = $('c-site'), elHandle = $('c-handle');
   const elVariant = $('c-variant'), elCustomRow = $('c-custom-row'), elCustomBg = $('c-custom-bg');
   const elPreview = $('c-preview'), elClose = $('c-close'), elNote = $('c-note');
-  const elFill = $('dl-fill'), elMatte = $('dl-matte'), elBg = $('p-bg'), elShowMatte = $('p-matte');
+  const elPng = $('dl-png'), elBg = $('p-bg'), elShowMatte = $('p-matte');
   const stages = [$('stage'), $('stage2')];
   const defaultLinkNote = elLinkNote.textContent;
 
@@ -53,7 +53,8 @@
     g.clearRect(0, 0, C.FRAME_W, C.FRAME_H);
     if (!handle.trim()) {
       last = null;
-      elFill.disabled = elMatte.disabled = true;
+      if (window.__creditUi && window.__creditUi.onChange) { window.__creditUi.onChange(false); }
+      elPng.disabled = true;
       elClose.width = 10; elClose.height = 10;
       elNote.textContent = 'Enter a credit, or paste a link and press Read.';
       return;
@@ -65,11 +66,13 @@
       const show = elShowMatte.checked ? fm.matte : fm.fill;
       g.drawImage(show, 0, 0);
       showClose(show, r.bbox);
-      elFill.disabled = elMatte.disabled = false;
+      elPng.disabled = false;
       elNote.textContent = '';
+      if (window.__creditUi && window.__creditUi.onChange) { window.__creditUi.onChange(true); }
     } catch (err) {
       last = null;
-      elFill.disabled = elMatte.disabled = true;
+      if (window.__creditUi && window.__creditUi.onChange) { window.__creditUi.onChange(false); }
+      elPng.disabled = true;
       elNote.textContent = 'Render error: ' + (err && err.message ? err.message : err);
     }
   }
@@ -87,9 +90,12 @@
     schedule();
   }
 
+  // File name = the same scheme as the MXF pair: PREFIX TITLE CREDIT (upper-case), PNG only gets the extension.
   function stem() {
-    const clean = (s) => String(s).replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'credit';
-    return `credit_${last.opts.site}_${clean(last.handle)}_${last.opts.variant}_${last.opts.position}`;
+    const val = (r) => { const el = document.querySelector('#credit-out [data-r="' + r + '"]'); return el ? el.value : ''; };
+    const prefix = String(val('prefix')).replace(/[^\p{L}\p{N}_\s-]/gu, '').toUpperCase().trim();
+    const title = (String(val('title') || last.handle).trim().toUpperCase().replace(/[^A-Za-z0-9 _-]+/g, '').slice(0, 40).trim()) || 'CREDIT';
+    return [prefix, title, 'CREDIT'].filter(Boolean).join(' ');
   }
   function download(canvas, name) {
     canvas.toBlob((blob) => {
@@ -110,8 +116,8 @@
   elSite.addEventListener('change', () => { applySite(); schedule(); });
   for (const r of document.querySelectorAll('input[name="c-pos"]')) { r.addEventListener('change', schedule); }
   elShowMatte.addEventListener('change', schedule);
-  elFill.addEventListener('click', () => { if (last) { download(last.frame, stem() + '_FILL.png'); } });
-  elMatte.addEventListener('click', () => { if (last) { download(last.matte, stem() + '_MATTE.png'); } });
+  // PNG = the transparent FILL only (one RGBA file, no matte PNG)
+  elPng.addEventListener('click', () => { if (last) { download(last.frame, stem() + '.png'); } });
   elBg.addEventListener('change', () => {
     for (const st of stages) {
       st.classList.remove('checker', 'bg-black', 'bg-grey', 'bg-white');
@@ -135,5 +141,5 @@
 
   applySite();
   refresh();
-  window.__creditUi = { refresh, elSite, elHandle, elVariant, elLink, readLink };
+  window.__creditUi = { refresh, elSite, elHandle, elVariant, elLink, readLink, getLast: () => last, onChange: null };
 })();

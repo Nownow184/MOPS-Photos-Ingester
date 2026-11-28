@@ -3,15 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Credit generator (static port)</title>
+<title>Credit and Photo to broadcast MXF (static port)</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<script>
+/* Multi-thread ffmpeg needs SharedArrayBuffer = a cross-origin-isolated page. A static host such as GitHub Pages cannot send
+   COOP/COEP headers, so coi-sw.js (a tiny service worker) adds them and the page reloads ONCE. Guarded so it can never loop;
+   if the worker is blocked or fails the page simply runs the single-thread fallback engine. Relative URL: works under a sub-path. */
+(function () {
+  try {
+    if (self.crossOriginIsolated || !('serviceWorker' in navigator) || !window.isSecureContext) { return; }
+    if ((navigator.hardwareConcurrency || 1) < 2) { return; }
+    var KEY = 'coi-reload-at';
+    navigator.serviceWorker.register('coi-sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function () {
+      if (self.crossOriginIsolated) { return; }
+      var last = Number(sessionStorage.getItem(KEY) || 0);
+      if (Date.now() - last < 30000) { return; }            // we already reloaded a moment ago: do not loop, use the fallback engine
+      sessionStorage.setItem(KEY, String(Date.now()));
+      location.reload();
+    }).catch(function () { /* service worker unavailable: fallback engine */ });
+  } catch (e) { /* ignore */ }
+})();
+</script>
 </head>
 <body>
 <header class="page-header">
-  <h1>CREDIT</h1>
-  <span class="sub">Social-platform credit strap, FILL + MATTE PNG pair (1920&times;1080). Runs entirely in this page: nothing is uploaded or looked up.</span>
+  <h1>GFX</h1>
+  <span class="sub">Runs entirely in this page: nothing is uploaded or looked up.</span>
 </header>
 
+<nav class="tabs" role="tablist" aria-label="Generators">
+  <button class="tab is-active" id="tab-credit" type="button" role="tab" aria-selected="true" aria-controls="panel-credit" data-tab="credit">📣 CREDIT</button>
+  <button class="tab" id="tab-photo" type="button" role="tab" aria-selected="false" aria-controls="panel-photo" data-tab="photo" tabindex="-1">🖼 Photo</button>
+</nav>
+
+<div class="notice" id="notice" role="note">
+  <strong>Not playout-tested.</strong> The MXF files made here are AVC-Intra Class 50 (1080 50i) produced by an
+  <em>in-browser ffmpeg build</em> with the Converter&rsquo;s AVC-Intra byte layer run unchanged in Python.
+  They have <strong>not</strong> been played out on a broadcast server. Do not air a file from this page before a real playout test.
+  The default engine is ffmpeg <b>9.0.2</b> (multi-thread), the same version the Converter ships. In our tests the <b>Credit</b> MXF pair matched the Converter&rsquo;s own output in every NAL unit of every frame
+  (headers, identity SEI, slices, audio), when both were given the same frame. For <b>Photo</b> the headers, SEI and audio matched but the picture slices do <em>not</em>: the Converter
+  decodes and scales the picture with its own ffmpeg filter graph, which the browser build cannot reproduce bit for bit (about 48&ndash;55 dB PSNR between the two pictures).
+  If your browser cannot run the 9.0.2 engine (no cross-origin isolation, too few threads) the page falls back to ffmpeg <b>5.1.4</b> (single thread), whose picture data differs from the Converter&rsquo;s.
+  The Photo tab&rsquo;s MP4 choice is a plain H.264 web/transmission copy without the AVC-Intra server byte layer.
+</div>
+
+<section id="panel-credit" role="tabpanel" aria-labelledby="tab-credit">
 <main class="layout">
   <section class="options">
 
@@ -38,7 +75,7 @@
       </div>
       <div class="row wrap" id="c-custom-row" hidden>
         <label class="inline">Colour
-          <input class="swatch" id="c-custom-bg" type="color" value="#2b6cb0">
+          <input class="swatch" id="c-custom-bg" type="color" value="#ff0800">
         </label>
       </div>
       <p class="help">The prefix is added for you (@ for X, Instagram, YouTube and TikTok; r/ for Reddit; none for Facebook). Choose Custom to credit any other platform: it has no icon, no prefix is added and none is removed, and you pick the strap colour.</p>
@@ -57,14 +94,28 @@
       <p class="help">A credit sits in a TOP corner because it often has to share the frame with a caption or name tag along the bottom.</p>
     </fieldset>
 
+    <div id="credit-out">
     <fieldset class="group">
-      <legend>Download</legend>
+      <legend>Output</legend>
       <div class="row wrap">
-        <button class="btn primary" id="dl-fill" type="button" disabled>Download FILL (PNG)</button>
-        <button class="btn primary" id="dl-matte" type="button" disabled>Download MATTE (PNG)</button>
+        <label class="inline">Prefix <input class="text" data-r="prefix" type="text" value="GFX" maxlength="20" autocomplete="off" spellcheck="false" style="width:7em"></label>
+        <label class="inline grow">Title <input class="text grow" data-r="title" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="defaults to the credit"></label>
       </div>
-      <p class="help">FILL is RGBA on a transparent background. MATTE is the same shape in white on black. Both are 1920&times;1080 and come from the same render, so they line up exactly. No video is produced.</p>
+      <div class="row wrap">
+        <button class="btn primary" id="dl-png" type="button" disabled>Download PNG</button>
+        <button class="btn primary" data-r="go" type="button" disabled>Download MXF</button>
+        <button class="btn" data-r="cancel" type="button" hidden>Cancel</button>
+        <span class="note" data-r="status" aria-live="polite"></span>
+      </div>
+      <p class="note engine-line" data-r="engine"></p>
+      <progress data-r="bar" max="1" value="0" hidden></progress>
+      <div class="banner err" data-r="err" role="alert" hidden></div>
+      <div class="banner stamp" data-r="stamp" role="alert" hidden></div>
+      <div data-r="results" class="results"></div>
+      <details class="logbox"><summary>Encode log</summary><pre data-r="log"></pre></details>
+      <p class="help"><b>PNG</b> is one transparent RGBA picture of the credit (the FILL), 1920&times;1080. <b>MXF</b> delivers the FILL and the MATTE as two files from one click; they are made from this same frame, FILL composited over black and MATTE from its alpha, as in the original. Files are named <code>PREFIX TITLE CREDIT FILL.mxf</code> and <code>... MATTE.mxf</code>. The MXF takes about a minute to build in the browser.</p>
     </fieldset>
+    </div>
 
     <p class="font-note" id="font-note"></p>
   </section>
@@ -90,8 +141,67 @@
     </fieldset>
   </aside>
 </main>
+</section>
+
+<section id="panel-photo" role="tabpanel" aria-labelledby="tab-photo" hidden>
+<main class="layout">
+  <section class="options">
+    <fieldset class="group">
+      <legend>Image file</legend>
+      <div class="row">
+        <span class="file-name grow" id="photo-name">No image chosen</span>
+        <label class="btn file-btn">Choose&hellip;
+          <input id="photo-file" type="file" accept=".jpg,.jpeg,.jfif,.png,.bmp,.tif,.tiff,.webp,.dpx,.exr,.dng,.tga,.avif,.heic,.heif,.jxl,.ico,.psd,.fits,.hdr,.sgi,.pcx,.qoi,.jp2,.j2k,.jpc,.ppm,.pgm,.pbm,.pnm,.pam,.xpm,.xwd,.ras,.wbmp" hidden>
+        </label>
+      </div>
+      <p class="help">The same still types as the MOPS Converter: JPEG, PNG, TIFF, BMP, WebP, <b>HEIC/HEIF (iPhone)</b>, AVIF, TGA, PSD, ICO, PCX, SGI, QOI, FITS, Netpbm, DPX, EXR, JPEG 2000, XWD/XPM/RAS. The picture never leaves this page.
+      EXIF rotation is applied. JPEG XL, Radiance HDR and WBMP cannot be decoded in the browser (convert them first). Limits for browser memory: 30 MB file, 40 megapixels.</p>
+    </fieldset>
+    <fieldset class="group" id="pic-options">
+      <legend>Picture Mode (for image files)</legend>
+      <div id="pic-options-body"></div>
+      <p class="help">The same options and defaults as the MOPS Converter. A picture that is not 16:9 gets the blurred-background curtain; a 16:9 picture fills the frame. Default: 12 s with the 15&nbsp;% Ken Burns zoom.</p>
+    </fieldset>
+    <div id="photo-out">
+    <fieldset class="group">
+      <legend>Output</legend>
+      <div class="row wrap">
+        <label class="inline">Prefix <input class="text" data-r="prefix" type="text" value="GFX" maxlength="20" autocomplete="off" spellcheck="false" style="width:7em"></label>
+        <label class="inline grow">Title <input class="text grow" data-r="title" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="defaults to the file name"></label>
+      </div>
+      <div class="row wrap">
+        <span class="label">Output:</span>
+        <label class="radio"><input type="radio" name="photo-format" value="mxf" checked> MXF <span class="muted">(AVC-Intra Class 50, broadcast)</span></label>
+        <label class="radio"><input type="radio" name="photo-format" value="mp4"> MP4 <span class="muted">(H.264, 8 Mbps)</span></label>
+      </div>
+      <div class="row wrap">
+        <button class="btn primary" data-r="go" type="button" disabled>Make MXF</button>
+        <button class="btn" data-r="cancel" type="button" hidden>Cancel</button>
+        <span class="note" data-r="status" aria-live="polite"></span>
+      </div>
+      <p class="note engine-line" data-r="engine"></p>
+      <progress data-r="bar" max="1" value="0" hidden></progress>
+      <div class="banner err" data-r="err" role="alert" hidden></div>
+      <div class="banner stamp" data-r="stamp" role="alert" hidden></div>
+      <div data-r="results" class="results"></div>
+      <details class="logbox"><summary>Encode log</summary><pre data-r="log"></pre></details>
+    </fieldset>
+    </div>
+  </section>
+  <aside class="preview-pane">
+    <fieldset class="group">
+      <legend>Preview</legend>
+      <div class="stage bg-black"><canvas id="photo-preview" width="1024" height="576" aria-label="Photo preview"></canvas></div>
+      <p class="note" id="photo-note" aria-live="polite"></p>
+    </fieldset>
+  </aside>
+</main>
+</section>
+
+<footer class="font-note" style="margin:0 14px 16px"><a href="THIRD_PARTY_NOTICES.txt" style="color:#a0a0c0">Third-party components and licences</a> (ffmpeg 9.0.2 / 5.1.4 wasm, x264, Pyodide, Pillow, pillow-heif / libheif / libde265).</footer>
 
 <script src="credit.js"></script>
 <script src="ui.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

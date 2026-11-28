@@ -1,0 +1,82 @@
+BUILD NOTES for vendor/ffmpeg-n9.0.2/ffmpeg-core.js + ffmpeg-core.wasm  (written for the GPL source offer)
+
+What it is
+  FFmpeg n9.0.2 (git tag n9.0.2, https://github.com/FFmpeg/FFmpeg.git) with the x264 H.264 encoder, compiled to WebAssembly
+  with Emscripten 7.0.1 (ac0578743420bcbe9a4f77d0b6599c25f8d43702), POSIX-threads build (multi-thread; needs SharedArrayBuffer,
+  i.e. a cross-origin-isolated page: see coi-sw.js and index.html). Only the ffmpeg command line tool (fftools) is linked; there is
+  no ffprobe and no ffplay in this core. This is the same ffmpeg version as the MOPS Converter's own ffmpeg.exe (9.0.2).
+  Licence of the combined binary: GNU GPL version 2 or later (FFmpeg configured --enable-gpl, plus x264 GPL-2.0-or-later).
+  Emscripten runtime code in ffmpeg-core.js: MIT / University of Illinois-NCSA licence (https://github.com/emscripten-core/emscripten).
+
+Versions (as reported by the binary itself, `ffmpeg -version`)
+  ffmpeg version n9.0.2
+  libavutil 61.1.102, libavcodec 63.1.102, libavformat 63.1.102, libavdevice 63.1.102, libavfilter 12.1.102,
+  libswscale 10.1.102, libswresample 7.1.102
+  x264: "x264 - core 165 r3223M 0480cb0" (the M = the one-line modification below)
+
+x264 source
+  Repository : https://code.videolan.org/videolan/x264.git
+  Commit     : 0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee   (core 165, r3223)
+  Configure  : emconfigure ./configure --prefix=$INST --host=x86-gnu --enable-static --disable-cli --disable-asm \
+                 --extra-cflags="-pthread -O3"
+               emmake make -j install-lib-static
+  Compiled with the -O3 -ffast-math -fomit-frame-pointer -fno-tree-vectorize flags x264's own configure adds, for both 8-bit and
+  10-bit depth (DHIGH_BIT_DEPTH=0 / BIT_DEPTH=8 and 10); the library is linked statically into the core.
+
+The ONE modification to x264 (encoder/slicetype.c)
+  x264's lookahead hands slicetype_slice_cost() to its thread pool as a `void *(*)(void *)` callback. The function was declared
+  `static void slicetype_slice_cost( ... )`; WebAssembly traps on that call_indirect signature mismatch ("indirect call signature
+  mismatch") as soon as more than one thread is used. The change gives it the matching signature. Exact patch (applied with a
+  small Python script before building):
+
+    --- encoder/slicetype.c (original)
+    +++ encoder/slicetype.c (modified)
+    -static void slicetype_slice_cost( x264_slicetype_slice_t *s )
+    +static void *slicetype_slice_cost( x264_slicetype_slice_t *s )
+     {
+         ... (body unchanged; its last statement ends with:)
+                 s->w, s->output_inter, s->output_intra );
+    +    return NULL; /* wasm: threadpool calls this as void*(*)(void*); void-returning func = call_indirect signature mismatch */
+     }
+
+  i.e. (1) replace the text `static void slicetype_slice_cost( x264_slicetype_slice_t *s )` with
+  `static void *slicetype_slice_cost( x264_slicetype_slice_t *s )`, and (2) in that function replace the closing
+  `s->w, s->output_inter, s->output_intra );\n}` with
+  `s->w, s->output_inter, s->output_intra );\n    return NULL;\n}`. It changes no encoding decision.
+
+FFmpeg configure (exact, from the binary's own configuration line)
+  ./configure --target-os=none --arch=x86_32 --enable-cross-compile --disable-asm --disable-stripping --disable-doc \
+    --disable-debug --disable-runtime-cpudetect --disable-autodetect --disable-ffplay --disable-ffprobe \
+    --enable-gpl --enable-libx264 --enable-pthreads \
+    --nm=emnm --ar=emar --ranlib=emranlib --cc=emcc --cxx=em++ --objcc=emcc --dep-cc=emcc \
+    --pkg-config=pkg-config --pkg-config-flags=--static \
+    --extra-cflags='-pthread -O3 -I$INST/include' --extra-cxxflags='-pthread -O3' --extra-ldflags='-pthread -L$INST/lib'
+  emmake make -j ffmpeg      (only the fftools objects are used below)
+
+Link step (Emscripten)
+  emcc $(find fftools -name "*.o") -Llibavdevice -Llibavfilter -Llibavformat -Llibavcodec -Llibswresample -Llibswscale -Llibavutil \
+    -L$INST/lib -lavdevice -lavfilter -lavformat -lavcodec -lswresample -lswscale -lavutil -lx264 -lm \
+    -O3 -pthread -sPROXY_TO_PTHREAD -sPTHREAD_POOL_SIZE=24 -sEXIT_RUNTIME=1 -sMODULARIZE -sEXPORT_NAME=createFFmpegCore \
+    -sENVIRONMENT=web,worker,node -sINITIAL_MEMORY=1024MB -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=2MB \
+    -sDEFAULT_PTHREAD_STACK_SIZE=1MB -sINVOKE_RUN=0 -sWASM_BIGINT -sFORCE_FILESYSTEM \
+    '-sEXPORTED_RUNTIME_METHODS=FS,callMain,ENV' -sEXPORTED_FUNCTIONS=_main -o ffmpeg-core.js
+  (INST = the prefix the static x264 library was installed to.)
+
+Not included in this build
+  x265, libvpx, lame, ogg/vorbis/theora, opus, libass, freetype, zimg, webp: none of them are in this core (the older single-thread
+  5.1.4 core in vendor/ffmpeg/ is a different build; see THIRD_PARTY_NOTICES.txt).
+
+Corresponding source
+  FFmpeg n9.0.2 and x264 0480cb05 are available at the URLs above; the only local change is the patch quoted here. The build scripts used
+  are the commands above. If you need the exact tree, ask the site owner or rebuild from the tag/commit with the stated flags.
+
+Published binary = the original build with ONE string neutralised
+  ffmpeg prints its configure line (ffmpeg -version). The original build embedded the build machine's directory in
+  --extra-cflags='-I<dir>/inst/include' and --extra-ldflags='-L<dir>/inst/lib' (the configuration string is stored twice in the wasm,
+  4 occurrences in all). In the published ffmpeg-core.wasm that directory name was replaced, byte for byte and with an unchanged
+  file length, by "/build/ffmpeg-wasm" padded with "/" (the 40 bytes of the original path), so the lines now read
+  -I/build/ffmpeg-wasm///////////////////////inst/include and -L/build/ffmpeg-wasm///////////////////////inst/lib.
+  Nothing else in the file differs; code, data layout and lengths are unchanged and the core runs identically. The source offer above is unchanged.
+  sha256 of the originally built ffmpeg-core.wasm : f25418b290a994428c64f9a98fa4dce9f5af34edcdfee05eaec1e44fa5b8c09f
+  sha256 of the published   ffmpeg-core.wasm : 4f541ef66f675a51649d71ee878d802069d4b0d4059eb4d535df5a9de8e05441
+  (19,492,291 bytes both; changed offsets 16148463, 16148578, 16553447, 16553562.)
