@@ -1,0 +1,14 @@
+Third-party notices
+
+Platform logomarks (X, Reddit, Instagram, Facebook, YouTube, TikTok):
+the single-path glyph data used by the Credit tab is derived from the
+Simple Icons project (https://simpleicons.org), used under that
+project's own licence. The logos themselves are trademarks of their
+respective owners and are used here only to identify the platform being
+credited. This project is not affiliated with or endorsed by any of them.
+
+If ffmpeg (ffmpeg.wasm) or Pyodide / Pillow are added to this site, they
+are third-party software under their own licences (ffmpeg with x264 is
+GPL; Pyodide is MPL-2.0; Pillow is MIT-CMU), are NOT covered by the
+proprietary LICENSE in this repository, and their notices and source
+offers will be listed here when they are included.
