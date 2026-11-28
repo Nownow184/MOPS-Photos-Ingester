@@ -19,16 +19,17 @@ export const FORMAT = Object.freeze({
 
 // Photo tab MP4 choice: hard-coded constants (NOT the Quantel/AVC-Intra layer: no byte patch is applied).
 // H.264 8-bit, 1920x1080 interlaced 50i (25 fps, 50 fields/s, top field first like the MXF), 8000 kbps constant-ish
-// (CBR-style HRD), yuv420p, bt709 limited range, faststart, no audio (the original Photo clip carries no picture audio).
+// (CBR-style HRD), yuv420p, bt709 FULL range flagged full range (the playout server imports an MP4's pixel values unchanged and marks them
+// full range, as the MXF is; a limited-range MP4 arrives with grey blacks), faststart, no audio (the original Photo clip carries no picture audio).
 export const MP4 = Object.freeze({
   label: 'H.264 MP4, 1920x1080 50i, 8000 kbps',
   // setparams stamps the colour tags on the frames themselves: with ffmpeg 9 the -color_primaries/-color_trc encoder flags alone no longer reach the
   // stream (frames leaving the scaler carry only the matrix), so the tags are also set in the filter graph.
-  vfilter: 'scale=out_color_matrix=bt709:out_range=tv,fps=50,interlace=scan=tff:lowpass=0,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+  vfilter: 'scale=out_color_matrix=bt709:out_range=pc,fps=50,interlace=scan=tff:lowpass=0,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=pc',
   encoder: ['-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high',
     '-b:v', '8000k', '-minrate', '8000k', '-maxrate', '8000k', '-bufsize', '8000k', '-x264-params', 'nal-hrd=cbr',
     '-flags', '+ilme+ildct', '-top', '1',
-    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'],
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'pc'],
   tail: ['-an', '-movflags', '+faststart', '-f', 'mp4'],
 });
 
@@ -187,12 +188,12 @@ export async function runJob({ kind, format, py, ff, input, prefix, title, onSta
     stage('mp4', `Encoding the MP4, ${part.plan.frames / 25} s`);
     const enc = MP4.encoder.slice();
     if (ff.modern) { const ti = enc.indexOf('-top'); if (ti >= 0) { enc.splice(ti, 2); } }   // ffmpeg >= 8 rejects -top (tff comes from the interlace filter)
-    // The picture graph is the Converter's (1920x1080, range pins pc:pc, BT.709); the MP4 tail converts full range to the limited range
-    // players expect BEFORE the fields are woven, then tags the colours.
+    // The picture graph is the Converter's (1920x1080, range pins pc:pc, BT.709); the MP4 tail keeps it full range (8-bit 4:2:0, BT.709)
+    // before the fields are woven, then tags the colours.
     let g = part.plan.vfilter_browser;
     if (!g.includes(',fps=50,interlace=') || !g.endsWith('[out]')) { throw new Error('unexpected picture graph for MP4'); }
-    g = g.replace(',fps=50,interlace=', ',scale=in_range=pc:out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709,fps=50,interlace=');
-    g = g.slice(0, -'[out]'.length) + ',format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[out]';
+    g = g.replace(',fps=50,interlace=', ',scale=in_range=pc:out_range=pc:in_color_matrix=bt709:out_color_matrix=bt709,fps=50,interlace=');
+    g = g.slice(0, -'[out]'.length) + ',format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=pc[out]';
     const args = ['-hide_banner', '-loglevel', 'error', ...part.plan.input_args_browser, '-i', part.mov,
       '-filter_complex', g, '-map', '[out]', ...enc, ...MP4.tail, 'out.mp4'];
     log('[ffmpeg] ' + args.join(' '));
