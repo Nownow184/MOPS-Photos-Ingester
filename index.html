@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credit generator (static port)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="page-header">
+  <h1>CREDIT</h1>
+  <span class="sub">Social-platform credit strap, FILL + MATTE PNG pair (1920&times;1080). Runs entirely in this page: nothing is uploaded or looked up.</span>
+</header>
+
+<main class="layout">
+  <section class="options">
+
+    <fieldset class="group">
+      <legend>Link or name</legend>
+      <div class="row">
+        <input class="text grow" id="c-link" type="text" autocomplete="off" spellcheck="false"
+               placeholder="https://x.com/name/status/123, @name, r/videos, u/name"
+               aria-label="Post link, profile link or bare name">
+        <button class="btn" id="c-read-link" type="button">Read</button>
+      </div>
+      <p class="help" id="c-link-note" aria-live="polite">A post or profile link from X, Reddit, Instagram, Facebook, YouTube or TikTok, or a bare @name, r/name or u/name. Read entirely offline.</p>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Platform &amp; credit</legend>
+      <div class="row wrap">
+        <label class="inline">Platform
+          <select class="select" id="c-site"></select>
+        </label>
+        <label class="inline grow">Credit
+          <input class="text grow" id="c-handle" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="username">
+        </label>
+      </div>
+      <div class="row wrap" id="c-custom-row" hidden>
+        <label class="inline">Colour
+          <input class="swatch" id="c-custom-bg" type="color" value="#2b6cb0">
+        </label>
+      </div>
+      <p class="help">The prefix is added for you (@ for X, Instagram, YouTube and TikTok; r/ for Reddit; none for Facebook). Choose Custom to credit any other platform: it has no icon, no prefix is added and none is removed, and you pick the strap colour.</p>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Design</legend>
+      <div class="row wrap">
+        <label class="inline">Style
+          <select class="select" id="c-variant"></select>
+        </label>
+        <span class="label">Corner</span>
+        <label class="radio"><input type="radio" name="c-pos" value="tl"> Top left</label>
+        <label class="radio"><input type="radio" name="c-pos" value="tr" checked> Top right</label>
+      </div>
+      <p class="help">A credit sits in a TOP corner because it often has to share the frame with a caption or name tag along the bottom.</p>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Download</legend>
+      <div class="row wrap">
+        <button class="btn primary" id="dl-fill" type="button" disabled>Download FILL (PNG)</button>
+        <button class="btn primary" id="dl-matte" type="button" disabled>Download MATTE (PNG)</button>
+      </div>
+      <p class="help">FILL is RGBA on a transparent background. MATTE is the same shape in white on black. Both are 1920&times;1080 and come from the same render, so they line up exactly. No video is produced.</p>
+    </fieldset>
+
+    <p class="font-note" id="font-note"></p>
+  </section>
+
+  <aside class="preview-pane">
+    <fieldset class="group">
+      <legend>Preview</legend>
+      <div class="row wrap">
+        <label class="inline">Background
+          <select class="select" id="p-bg">
+            <option value="checker">Checkerboard (transparency)</option>
+            <option value="black">Black</option>
+            <option value="grey">Mid grey</option>
+            <option value="white">White</option>
+          </select>
+        </label>
+        <label class="inline"><input type="checkbox" id="p-matte"> Show MATTE</label>
+      </div>
+      <div class="stage checker" id="stage"><canvas id="c-preview" width="1920" height="1080" aria-label="Credit preview, whole frame"></canvas></div>
+      <p class="note" id="c-note" aria-live="polite"></p>
+      <h2 class="small">Close-up (native pixels)</h2>
+      <div class="stage checker closeup" id="stage2"><canvas id="c-close" width="10" height="10" aria-label="Credit close-up"></canvas></div>
+    </fieldset>
+  </aside>
+</main>
+
+<script src="credit.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
