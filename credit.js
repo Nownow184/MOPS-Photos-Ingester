@@ -187,8 +187,23 @@
       spec.chip = col;
       spec.prefix = cust.prefix != null ? cust.prefix : spec.prefix;
       if (cust.name) { spec.name = cust.name; }
+    } else if (!spec.locked && opts && opts.brandBg) {
+      // user-chosen brand colour on any unlocked platform (replaces a gradient too)
+      spec.bg = opts.brandBg;
+      spec.chip = opts.brandBg;
+      delete spec.gradient;
     }
     return spec;
+  }
+
+  /** A hex colour string when `s` is a usable override, else null. */
+  function colourOverride(s) {
+    return /^#?[0-9a-fA-F]{6}$/.test(String(s == null ? '' : s).trim()) ? String(s).trim() : null;
+  }
+  /** RGB for an optional text-colour override, else the style's own default. */
+  function textRgb(o, dflt) {
+    const c = colourOverride(o.textColour);
+    return c ? hexRgb(c) : dflt;
   }
 
   function resolveOpts(site, opts) {
@@ -213,11 +228,16 @@
   function handleText(site, handle, o) {
     const spec = siteSpec(site, o);
     const raw = String(handle == null ? '' : handle).trim();
-    // Custom renders EXACTLY what was typed: no prefix added, no leading '@' stripped.
-    if (site === 'custom') { return o.upper ? raw.toUpperCase() : raw; }
+    const mode = o.prefixMode || 'auto';
+    // None, and Custom in automatic mode, render EXACTLY what was typed: nothing added or stripped.
+    if (mode === 'none' || (site === 'custom' && mode !== 'text')) { return o.upper ? raw.toUpperCase() : raw; }
     let h = raw.replace(/^@+/, '');
     let pre;
-    if (site === 'reddit' && ['r/', 'u/'].indexOf(h.slice(0, 2).toLowerCase()) >= 0) {
+    if (mode === 'text') {
+      // a chosen prefix replaces any leading @, r/ or u/ already typed
+      pre = String(o.prefixText == null ? '' : o.prefixText);
+      h = h.replace(/^[ru]\//i, '');
+    } else if (site === 'reddit' && ['r/', 'u/'].indexOf(h.slice(0, 2).toLowerCase()) >= 0) {
       pre = h.slice(0, 2);
       h = h.slice(2);
     } else {
@@ -472,7 +492,7 @@
     bg.drawImage(makeStrap(barW, H, rad, hexRgb(o.bg), true), pad + lead, barY);
     if (!noChip) { bg.drawImage(makeChip(site, chip, o), pad, pad); }
     const { img, g } = finish(W, HH, body, 3.0 * s, 150, o);
-    drawText(g, txt, fpx, pad + chip + after - x0, barY + Math.floor(H / 2) + Math.trunc(o.cap * s * 0.5), hexRgb(o.fg));
+    drawText(g, txt, fpx, pad + chip + after - x0, barY + Math.floor(H / 2) + Math.trunc(o.cap * s * 0.5), textRgb(o, hexRgb(o.fg)));
     return { canvas: img, pad };
   }
 
@@ -493,7 +513,7 @@
     bg.drawImage(makeStrap(barW, H, rad, hexRgb(o.bg), true), pad, pad);
     if (!noChip) { bg.drawImage(makeChip(site, chip, o), pad + inset, pad + inset); }
     const { img, g } = finish(W, HH, body, 3.0 * s, 150, o);
-    drawText(g, txt, fpx, pad + inset + chip + after - x0, pad + Math.floor(H / 2) + Math.trunc(o.cap * s * 0.5), hexRgb(o.fg));
+    drawText(g, txt, fpx, pad + inset + chip + after - x0, pad + Math.floor(H / 2) + Math.trunc(o.cap * s * 0.5), textRgb(o, hexRgb(o.fg)));
     return { canvas: img, pad };
   }
 
@@ -524,7 +544,7 @@
     const W = pad * 2 + barW, HH = pad * 2 + H;
     const body = strapWithBlock(site, W, HH, pad, pad, barW, H, blk, rad, hexRgb(o.bar), true, 0.52, o);
     const { img, g } = finish(W, HH, body, 3.0 * s, 150, o);
-    drawText(g, txt, fpx, pad + blk + after - x0, pad + Math.floor(H / 2) + Math.trunc(o.cap * s * 0.5), [255, 255, 255]);
+    drawText(g, txt, fpx, pad + blk + after - x0, pad + Math.floor(H / 2) + Math.trunc(o.cap * s * 0.5), textRgb(o, [255, 255, 255]));
     return { canvas: img, pad };
   }
 
@@ -539,9 +559,9 @@
     const barW = blk + after + tw + trail;
     const pad = Math.trunc(H * 0.5);
     const W = pad * 2 + barW, HH = pad * 2 + H;
-    const body = strapWithBlock(site, W, HH, pad, pad, barW, H, blk, rad, hexRgb('#F4F4F4'), false, 0.52, o);
+    const body = strapWithBlock(site, W, HH, pad, pad, barW, H, blk, rad, hexRgb(colourOverride(o.light) || '#F4F4F4'), false, 0.52, o);
     const { img, g } = finish(W, HH, body, 3.2 * s, 165, o);
-    drawText(g, txt, fpx, pad + blk + after - x0, pad + Math.floor(H / 2) + Math.trunc(o.cap * s * 0.5), [20, 20, 20]);
+    drawText(g, txt, fpx, pad + blk + after - x0, pad + Math.floor(H / 2) + Math.trunc(o.cap * s * 0.5), textRgb(o, [20, 20, 20]));
     return { canvas: img, pad };
   }
 
@@ -551,7 +571,7 @@
     const blk = noChip ? 0 : H;
     const after = Math.trunc(H * 0.24), trail = Math.trunc(H * 0.30);
     const txt = handleText(site, handle, o);
-    const kick = String(o.kicker || 'CREDIT').toUpperCase();
+    const kick = o.kicker == null ? 'CREDIT' : String(o.kicker).toUpperCase();   // empty = no label line
     const fMain = sizeForCap(o.cap * s);
     const fKick = sizeForCap(o.cap * 0.62 * s);
     const main = textBox(txt, fMain);
@@ -567,8 +587,13 @@
     const kickBase = spec.locked ? hexRgb('#D8D8D8') : hexRgb(spec.bg);
     const kickCol = site === 'custom' ? kickBase : kickerColour(kickBase, hexRgb(o.bar));
     const tx = pad + blk + after;
-    drawText(g, kick, fKick, tx - kb.x0, pad + Math.trunc(H * 0.40), kickCol);
-    drawText(g, txt, fMain, tx - main.x0, pad + Math.trunc(H * 0.83), [255, 255, 255]);
+    const mainCol = textRgb(o, [255, 255, 255]);
+    if (kick) {
+      drawText(g, kick, fKick, tx - kb.x0, pad + Math.trunc(H * 0.40), kickCol);
+      drawText(g, txt, fMain, tx - main.x0, pad + Math.trunc(H * 0.83), mainCol);
+    } else {
+      drawText(g, txt, fMain, tx - main.x0, pad + Math.floor(H / 2) + Math.trunc(o.cap * s * 0.5), mainCol);
+    }
     return { canvas: img, pad };
   }
 
@@ -662,15 +687,18 @@
     if (!handle) { return null; }
     const site = SITES[opts.site] ? opts.site : 'custom';
     const variant = VARIANTS[opts.variant] ? opts.variant : 'C';
-    const position = opts.position === 'tl' ? 'tl' : 'tr';
-    const o = Object.assign({}, opts, { right: position === 'tr' });
+    const position = ['tl', 'tr', 'bl', 'br'].indexOf(opts.position) >= 0 ? opts.position : 'tr';
+    const left = position[1] === 'l', bottom = position[0] === 'b';
+    const margin = (v, dflt) => (v === '' || v == null || !isFinite(+v)) ? dflt : Math.max(0, Math.min(600, +v));
+    const ex = margin(opts.edgeX, EDGE_X), ey = margin(opts.edgeY, TOP_Y);
+    const o = Object.assign({}, opts, { right: !left });
     const big = VARIANTS[variant][1](site, handle, o);
     const tw = Math.max(1, Math.floor(big.canvas.width / SS));
     const th = Math.max(1, Math.floor(big.canvas.height / SS));
     const tab = downscale(big.canvas, tw, th);
     const inset = Math.floor(big.pad / SS);
-    const x = position === 'tl' ? (EDGE_X - inset) : (FRAME_W - EDGE_X - tw + inset);
-    const y = TOP_Y - inset;
+    const x = left ? (ex - inset) : (FRAME_W - ex - tw + inset);
+    const y = bottom ? (FRAME_H - ey - th + inset) : (ey - inset);
     const frame = makeCanvas(FRAME_W, FRAME_H);
     ctx2d(frame).putImageData(tab, x, y);
     return { canvas: frame, bbox: { x, y, w: tw, h: th } };

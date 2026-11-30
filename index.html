@@ -68,7 +68,23 @@
           <input class="swatch" id="c-custom-bg" type="color" value="#ff0800">
         </label>
       </div>
-      <p class="help">The prefix is added for you (@ for X, Instagram, YouTube and TikTok; r/ for Reddit; none for Facebook). Choose Custom to credit any other platform: it has no icon, no prefix is added and none is removed, and you pick the strap colour.</p>
+      <div class="row wrap">
+        <label class="inline">Prefix
+          <select class="select" id="c-prefix-mode">
+            <option value="auto" selected>Automatic (by platform)</option>
+            <option value="none">None (exactly as typed)</option>
+            <option value="@">@</option>
+            <option value="u/">u/ (Reddit user)</option>
+            <option value="r/">r/ (Reddit community)</option>
+            <option value="text">Custom text</option>
+          </select>
+        </label>
+        <label class="inline" id="c-prefix-text-wrap" hidden>Text
+          <input class="text" id="c-prefix-text" type="text" maxlength="20" autocomplete="off" spellcheck="false" style="width:8em" placeholder="e.g. by ">
+        </label>
+        <label class="radio"><input type="checkbox" id="c-upper"> Capitals</label>
+      </div>
+      <p class="help">Automatic adds @ for X, Instagram, YouTube and TikTok, r/ for Reddit and nothing for Facebook. Choose None to show exactly what you type, or pick another prefix (a Reddit person is u/, a community is r/). Custom has no icon and no automatic prefix.</p>
     </fieldset>
 
     <fieldset class="group">
@@ -77,11 +93,44 @@
         <label class="inline">Style
           <select class="select" id="c-variant"></select>
         </label>
+        <label class="inline" id="c-kicker-wrap">Label
+          <input class="text" id="c-kicker" type="text" value="CREDIT" maxlength="24" autocomplete="off" spellcheck="false" style="width:9em" placeholder="none">
+        </label>
+        <label class="radio"><input type="checkbox" id="c-icon" checked> Platform icon</label>
+        <label class="radio"><input type="checkbox" id="c-shadow" checked> Shadow</label>
+      </div>
+      <p class="help">The label is the small line above the credit in style E; leave it empty for no label.</p>
+      <div class="row wrap">
+        <label class="inline">Text size <input class="text" id="c-cap" type="number" min="14" max="60" value="26" style="width:5em"></label>
+        <label class="inline">Bar height <input class="text" id="c-h" type="number" min="40" max="140" value="64" style="width:5em"></label>
+        <label class="inline">Rounding <input class="text" id="c-radius" type="number" min="0" max="40" value="10" style="width:5em"></label>
+      </div>
+      <div class="row wrap">
+        <label class="inline">Icon colour <input class="swatch" id="c-brand" type="color" value="#ff4500"></label>
+        <button class="btn" type="button" id="c-brand-reset">Reset</button>
+        <label class="inline">Bar colour <input class="swatch" id="c-bar" type="color" value="#111111"></label>
+        <button class="btn" type="button" id="c-bar-reset">Reset</button>
+        <label class="inline">Text colour <input class="swatch" id="c-text" type="color" value="#ffffff"></label>
+        <button class="btn" type="button" id="c-text-reset">Reset</button>
+      </div>
+      <p class="help">Icon colour is not offered for X and TikTok, whose colours are fixed. Reset returns a colour to the style's own.</p>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Position</legend>
+      <div class="row wrap">
         <span class="label">Corner</span>
         <label class="radio"><input type="radio" name="c-pos" value="tl"> Top left</label>
         <label class="radio"><input type="radio" name="c-pos" value="tr" checked> Top right</label>
+        <label class="radio"><input type="radio" name="c-pos" value="bl"> Bottom left</label>
+        <label class="radio"><input type="radio" name="c-pos" value="br"> Bottom right</label>
       </div>
-      <p class="help">A credit sits in a TOP corner because it often has to share the frame with a caption or name tag along the bottom.</p>
+      <div class="row wrap">
+        <label class="inline">Side margin <input class="text" id="c-edgex" type="number" min="0" max="600" value="112" style="width:5em"></label>
+        <label class="inline">Top / bottom margin <input class="text" id="c-edgey" type="number" min="0" max="600" value="117" style="width:5em"></label>
+        <button class="btn" type="button" id="c-reset-all">Reset all options</button>
+      </div>
+      <p class="help">The top corners are the usual place, because a caption or name tag often runs along the bottom. Margins are in pixels of the 1920&times;1080 frame.</p>
     </fieldset>
 
     <div id="credit-out">
